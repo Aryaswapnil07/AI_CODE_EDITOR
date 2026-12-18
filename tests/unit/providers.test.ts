@@ -136,4 +136,46 @@ describe("providers and preview fallback", () => {
       })
     ).toContain("FROM users");
   });
+
+  it("renders Next.js App Router live preview and avoids auto-creating App.jsx for non-React prompts", async () => {
+    const nextHtml = buildInstantPreviewHtml([
+      {
+        path: "app/page.tsx",
+        content:
+          '"use client";\nimport { useState } from "react";\nexport default function HomePage() { const [count, setCount] = useState(0); return (<main><h1>Next Live</h1><button onClick={() => setCount((c) => c + 1)}>{count}</button></main>); }',
+      },
+      { path: "app/globals.css", content: "body { background: #0a0a0a; }" },
+    ]);
+    expect(nextHtml).toContain("Next.js App Router");
+    expect(nextHtml).toContain("app/page.tsx");
+
+    const demo = new DemoProvider();
+    const qStep1 = await demo.chatOnce({
+      model: "sandbox-agent-v1",
+      messages: [
+        {
+          role: "user",
+          content:
+            "Explain how main.py works\n\n--- Workspace Context ---\nProject files (2):\n- main.py\n- README.md\n\nActive file (main.py):\n```main.py\ndef add(a, b):\n    return a + b\n```",
+        },
+      ],
+    });
+    expect(qStep1.message.tool_calls?.[1].function.arguments).toEqual({
+      path: "main.py",
+    });
+
+    const qStep2 = await demo.chatOnce({
+      model: "sandbox-agent-v1",
+      messages: [
+        { role: "user", content: "Explain how main.py works" },
+        {
+          role: "tool",
+          name: "read_file",
+          content: "def add(a, b):\n    return a + b",
+        },
+      ],
+    });
+    expect(qStep2.message.tool_calls).toBeUndefined();
+    expect(qStep2.message.content).toContain("main.py");
+  });
 });

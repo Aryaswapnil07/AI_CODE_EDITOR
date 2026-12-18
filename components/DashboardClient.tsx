@@ -62,6 +62,8 @@ import { PROJECT_TEMPLATES } from "@/lib/templates";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
+const MAX_GUEST_PROJECTS = 2;
+
 export interface DashboardProjectItem {
   id: string;
   name: string;
@@ -275,7 +277,21 @@ export function DashboardClient({
         }),
       });
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        const err = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          code?: string;
+        };
+        if (err.code === "GUEST_LIMIT_REACHED") {
+          setCreateOpen(false);
+          setAuthMode("register");
+          setAuthError(
+            err.error ||
+              "Guest limit reached (2 IDEs). Sign in or create an account for more IDEs."
+          );
+          setAuthOpen(true);
+          setCreating(false);
+          return;
+        }
         throw new Error(err.error || "Failed to create project");
       }
       const data = (await res.json()) as { project: DashboardProjectItem };
@@ -328,6 +344,23 @@ export function DashboardClient({
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const guestLimitReached = !user && projects.length >= MAX_GUEST_PROJECTS;
+
+  const openCreateOrPromptLogin = (templateId?: string, defaultName?: string) => {
+    if (guestLimitReached) {
+      setAuthMode("register");
+      setAuthError(
+        `Guest limit reached (${MAX_GUEST_PROJECTS}/${MAX_GUEST_PROJECTS} IDEs). Login or create an account to launch more IDEs.`
+      );
+      setAuthOpen(true);
+      return;
+    }
+    if (templateId) setSelectedTemplate(templateId);
+    if (defaultName) setProjectName(defaultName);
+    setCreateError(null);
+    setCreateOpen(true);
   };
 
   const handleLogout = async () => {
@@ -429,13 +462,10 @@ export function DashboardClient({
             <Button
               type="button"
               className="glow-cta h-10 border-0 px-4 text-xs font-semibold text-[#050505]"
-              onClick={() => {
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
+              onClick={() => openCreateOrPromptLogin()}
             >
               <Plus data-icon="inline-start" />
-              New Project
+              {guestLimitReached ? "Login for more IDE" : "New Project"}
             </Button>
           </div>
         </div>
@@ -467,13 +497,10 @@ export function DashboardClient({
                 type="button"
                 size="lg"
                 className="glow-cta h-11 border-0 px-5 text-sm font-semibold text-[#050505]"
-                onClick={() => {
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
+                onClick={() => openCreateOrPromptLogin()}
               >
                 <Plus data-icon="inline-start" />
-                Launch new workspace
+                {guestLimitReached ? "Login for more IDE" : "Launch new workspace"}
               </Button>
 
               <Button
@@ -636,12 +663,9 @@ export function DashboardClient({
               <button
                 key={tpl.id}
                 type="button"
-                onClick={() => {
-                  setSelectedTemplate(tpl.id);
-                  setProjectName(`my-${tpl.id}`);
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
+                onClick={() =>
+                  openCreateOrPromptLogin(tpl.id, `my-${tpl.id}`)
+                }
                 className="group relative flex min-h-36 flex-col justify-between rounded-xl border border-border bg-card p-5 text-left transition-all hover:border-primary/60 hover:bg-secondary/60"
               >
                 <div className="space-y-3">
@@ -674,14 +698,49 @@ export function DashboardClient({
 
         {/* Saved Workspaces */}
         <section id="workspaces-section" className="scroll-section space-y-4">
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold tracking-tight">
               Saved workspaces
             </h2>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              {projects.length} total
-            </span>
+            <div className="flex items-center gap-2">
+              {!user && (
+                <Badge
+                  variant="outline"
+                  className={`font-mono text-[11px] ${
+                    guestLimitReached
+                      ? "border-[var(--accent-orange)]/60 bg-[var(--accent-orange-soft)] text-[var(--accent-orange-ink)]"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  Guest limit: {Math.min(projects.length, MAX_GUEST_PROJECTS)}/{MAX_GUEST_PROJECTS} IDEs
+                </Badge>
+              )}
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                {projects.length} total
+              </span>
+            </div>
           </div>
+
+          {guestLimitReached && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-orange)]/45 bg-[var(--accent-orange-soft)] px-4 py-3 text-xs">
+              <span className="text-foreground">
+                Guest workspaces are limited to <strong>{MAX_GUEST_PROJECTS} IDEs</strong> without login. Sign in or create a free account to unlock unlimited IDEs.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                className="glow-cta h-8 border-0 px-3 text-xs font-semibold text-[#050505]"
+                onClick={() => {
+                  setAuthMode("register");
+                  setAuthError(null);
+                  setAuthOpen(true);
+                }}
+              >
+                <LogIn data-icon="inline-start" />
+                Login for more IDEs
+              </Button>
+            </div>
+          )}
 
           {projects.length === 0 ? (
             <Empty className="border border-border bg-card/40 py-14">

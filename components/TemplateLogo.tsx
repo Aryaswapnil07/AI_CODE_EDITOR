@@ -11,6 +11,31 @@ export function TemplateLogo({ templateId, size = "md" }: TemplateLogoProps) {
   const iconClass = size === "sm" ? "size-4" : "size-5";
 
   switch (templateId) {
+    case "nextjs":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          className={iconClass}
+        >
+          <circle
+            cx="12"
+            cy="12"
+            r="9.5"
+            fill="currentColor"
+            className="text-foreground"
+          />
+          <path
+            d="M8.5 16V8.2l8 9.8M15.5 8v5.5"
+            stroke="#FF6B00"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
     case "react-vite":
       return (
         <svg

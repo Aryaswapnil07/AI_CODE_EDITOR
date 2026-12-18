@@ -158,6 +158,7 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
   const [savingStatus, setSavingStatus] = useState<"idle" | "saving" | "saved">(
     "idle"
   );
+  const [previewRevision, setPreviewRevision] = useState(0);
   const [pendingCommand, setPendingCommand] = useState<{
     command: string;
     resolve: (approved: boolean) => void;
@@ -294,6 +295,7 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
 
       const isDirtyNow = savedMapRef.current.get(clean) !== value;
       editorDispatch({ type: "markDirty", path: clean, dirty: isDirtyNow });
+      setPreviewRevision((n) => n + 1);
 
       // Debounced write to WebContainer for HMR
       const existingTimer = wcWriteTimersRef.current.get(clean);
@@ -328,6 +330,7 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
       filesMapRef.current.set(clean, content);
       editorDispatch({ type: "addFile", path: clean, open: true });
       syncMonacoModel(clean, content);
+      setPreviewRevision((n) => n + 1);
       if (crossOriginIsolated) {
         await writeWebContainerFile(clean, content).catch(() => {});
       }
@@ -452,6 +455,7 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
         await removeWebContainerPath(clean).catch(() => {});
       }
       editorDispatch({ type: "deletePath", path: clean, isFolder });
+      setPreviewRevision((n) => n + 1);
       await fetch(`/api/projects/${project.id}/files`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -957,6 +961,8 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
                           <Preview
                             onRunProject={handleRunProject}
                             getAllFiles={getAllFiles}
+                            template={project.template}
+                            previewRevision={previewRevision}
                           />
                         </ResizablePanel>
                       </ResizablePanelGroup>
@@ -971,6 +977,8 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
                       <Preview
                         onRunProject={handleRunProject}
                         getAllFiles={getAllFiles}
+                        template={project.template}
+                        previewRevision={previewRevision}
                       />
                     )}
                   </ResizablePanel>

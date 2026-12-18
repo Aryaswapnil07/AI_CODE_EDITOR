@@ -748,6 +748,162 @@ gcc -Wall -Wextra -std=c11 main.c -o app && ./app
       },
     ],
   },
+  {
+    id: "nextjs",
+    name: "Next.js App Router",
+    description:
+      "Full-stack Next.js App Router workspace with TypeScript, styling, and live React preview.",
+    badge: "NEXT",
+    entryFile: "app/page.tsx",
+    files: [
+      {
+        path: "package.json",
+        content: JSON.stringify(
+          {
+            name: "aether-nextjs-app",
+            private: true,
+            version: "0.1.0",
+            scripts: {
+              dev: "next dev",
+              build: "next build",
+              start: "next start",
+            },
+            dependencies: {
+              next: "^15.1.0",
+              react: "^19.0.0",
+              "react-dom": "^19.0.0",
+            },
+            devDependencies: {
+              "@types/node": "^22.0.0",
+              "@types/react": "^19.0.0",
+              typescript: "^5.7.0",
+            },
+          },
+          null,
+          2
+        ),
+      },
+      {
+        path: "next.config.mjs",
+        content: `/** @type {import('next').NextConfig} */
+const nextConfig = {};
+
+export default nextConfig;
+`,
+      },
+      {
+        path: "app/layout.tsx",
+        content: `import "./globals.css";
+
+export const metadata = {
+  title: "Next.js App",
+  description: "Built inside AetherCode",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}
+`,
+      },
+      {
+        path: "app/globals.css",
+        content: `* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background: #0a0a0a;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+
+.card {
+  width: min(600px, 100%);
+  background: #121212;
+  border: 1px solid #262626;
+  border-radius: 16px;
+  padding: 2rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.pill {
+  display: inline-block;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #ff8a3d;
+  background: rgba(255, 107, 0, 0.14);
+  border: 1px solid rgba(255, 107, 0, 0.45);
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin-bottom: 1rem;
+}
+
+.title {
+  margin: 0 0 0.5rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.subtitle {
+  margin: 0 0 1.5rem;
+  color: #b3b3b3;
+  line-height: 1.55;
+}
+
+.row {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+button {
+  background: #ff6b00;
+  color: #050505;
+  border: none;
+  border-radius: 8px;
+  padding: 0.625rem 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+`,
+      },
+      {
+        path: "app/page.tsx",
+        content: `"use client";
+
+import { useState } from "react";
+
+export default function HomePage() {
+  const [count, setCount] = useState(0);
+
+  return (
+    <main className="card">
+      <span className="pill">Next.js App Router</span>
+      <h1 className="title">Hello from Next.js</h1>
+      <p className="subtitle">
+        Edit <code>app/page.tsx</code> to customize routes, UI components, and interactive state with live preview.
+      </p>
+      <div className="row">
+        <button type="button" onClick={() => setCount((c) => c + 1)}>
+          Clicks: {count}
+        </button>
+      </div>
+    </main>
+  );
+}
+`,
+      },
+    ],
+  },
 ];
 
 export function isSupportedTemplateId(id: string): boolean {

@@ -8,10 +8,34 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function findWebComponentEntry(
+  byPath: Map<string, string>
+): { path: string; content: string; stackLabel: string } | null {
+  const candidates: Array<{ path: string; stackLabel: string }> = [
+    { path: "app/page.tsx", stackLabel: "Next.js App Router" },
+    { path: "app/page.jsx", stackLabel: "Next.js App Router" },
+    { path: "src/app/page.tsx", stackLabel: "Next.js App Router" },
+    { path: "src/app/page.jsx", stackLabel: "Next.js App Router" },
+    { path: "pages/index.tsx", stackLabel: "Next.js Pages" },
+    { path: "pages/index.jsx", stackLabel: "Next.js Pages" },
+    { path: "src/App.tsx", stackLabel: "React + TypeScript" },
+    { path: "src/App.jsx", stackLabel: "React + Vite" },
+  ];
+
+  for (const c of candidates) {
+    const content = byPath.get(c.path);
+    if (content !== undefined) {
+      return { path: c.path, content, stackLabel: c.stackLabel };
+    }
+  }
+  return null;
+}
+
 /**
  * Builds an instant standalone HTML srcDoc preview from project files when
- * WebContainers are unavailable or paused, supporting HTML/CSS/JS, basic React+JSX,
- * and source/CLI run cards for Python, Java, and C workspaces.
+ * WebContainers are paused or unavailable, supporting React (JSX/TSX),
+ * Next.js (App/Pages Router), HTML/CSS/JS, Node HTTP templates, and
+ * source/CLI run cards for Python, Java, and C workspaces.
  */
 export function buildInstantPreviewHtml(files: ProjectFileRecord[]): string {
   const byPath = new Map(files.map((f) => [f.path, f.content]));
@@ -20,12 +44,6 @@ export function buildInstantPreviewHtml(files: ProjectFileRecord[]): string {
     .filter((f) => f.path.endsWith(".css"))
     .map((f) => `<style data-path="${escapeHtml(f.path)}">\n${f.content}\n</style>`)
     .join("\n");
-
-  const appFile =
-    byPath.get("src/App.jsx") ??
-    byPath.get("src/App.tsx") ??
-    byPath.get("server.js") ??
-    null;
 
   if (byPath.has("server.js") && !byPath.has("index.html")) {
     const serverSrc = byPath.get("server.js") ?? "";
@@ -144,15 +162,23 @@ ${jsSource}
 </html>`;
   }
 
+  const webEntry = findWebComponentEntry(byPath);
   const indexHtml = byPath.get("index.html");
-  if (appFile && (appFile.includes("return (") || appFile.includes("React"))) {
-    const safeAppJson = JSON.stringify(appFile);
+  if (
+    webEntry &&
+    (webEntry.content.includes("return (") ||
+      webEntry.content.includes("return <") ||
+      webEntry.content.includes("React"))
+  ) {
+    const safeAppJson = JSON.stringify(webEntry.content);
+    const safeStackLabel = escapeHtml(webEntry.stackLabel);
+    const safeEntryPath = escapeHtml(webEntry.path);
     return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Instant Preview</title>
+    <title>Instant Preview — ${safeStackLabel}</title>
     ${cssBlocks}
     <style>
       .preview-banner {
@@ -160,29 +186,95 @@ ${jsSource}
         font: 11px/1.3 ui-monospace, monospace;
         background: rgba(18, 18, 18, 0.94); color: #ff8a3d;
         border: 1px solid #262626; border-radius: 8px; padding: 6px 10px;
+        z-index: 50;
       }
     </style>
   </head>
   <body>
     <div id="root"></div>
-    <div class="preview-banner">Instant Preview (click Run Project for full Vite HMR)</div>
+    <div class="preview-banner">Instant Preview · ${safeStackLabel} (${safeEntryPath}) — click Run Project for full dev server</div>
     <script>
       (function () {
         var src = ${safeAppJson};
         var root = document.getElementById("root");
-        var m = src.match(/return\\s*\\(([\\s\\S]*)\\);\\s*\\}/);
-        if (!m) {
-          root.innerHTML = "<pre style='color:#ffffff;padding:1rem;'>" + src.replace(/</g, "&lt;") + "</pre>";
-          return;
+        var stateValues = {};
+        var setterToVar = {};
+        var stateRegex = /const\\s+\\[(\\w+)\\s*,\\s*(\\w+)\\]\\s*=\\s*useState(?:<[^>]+>)?\\(([^)]*)\\)/g;
+        var stMatch;
+        while ((stMatch = stateRegex.exec(src)) !== null) {
+          var vName = stMatch[1];
+          var sName = stMatch[2];
+          var initRaw = stMatch[3].trim();
+          var initVal = initRaw;
+          if (/^-?\\d+(\\.\\d+)?$/.test(initRaw)) initVal = Number(initRaw);
+          else if (initRaw === "true") initVal = true;
+          else if (initRaw === "false") initVal = false;
+          else if ((initRaw.startsWith('"') && initRaw.endsWith('"')) || (initRaw.startsWith("'") && initRaw.endsWith("'"))) {
+            initVal = initRaw.slice(1, -1);
+          }
+          stateValues[vName] = initVal;
+          setterToVar[sName] = vName;
         }
-        var jsx = m[1]
-          .replace(/className=/g, "class=")
-          .replace(/style=\\{\\{([^}]*)\\}\\}/g, "")
-          .replace(/onClick=\\{[^}]*\\}/g, "")
-          .replace(/onChange=\\{[^}]*\\}/g, "")
-          .replace(/onSubmit=\\{[^}]*\\}/g, "")
-          .replace(/\\{([a-zA-Z0-9_?.]+)\\}/g, "$1");
-        root.innerHTML = jsx;
+
+        function extractJsx(code) {
+          var m = code.match(/return\\s*\\(([\\s\\S]*)\\);\\s*\\}/);
+          if (m) return m[1];
+          var m2 = code.match(/return\\s*(<[\\s\\S]*>);\\s*\\}/);
+          return m2 ? m2[1] : null;
+        }
+
+        function render() {
+          var rawJsx = extractJsx(src);
+          if (!rawJsx) {
+            root.innerHTML = "<pre style='color:#ffffff;padding:1rem;white-space:pre-wrap;'>" + src.replace(/</g, "&lt;") + "</pre>";
+            return;
+          }
+          var clickHandlers = [];
+          var html = rawJsx
+            .replace(/<>|<\\/>/g, "")
+            .replace(/className=/g, "class=")
+            .replace(/style=\\{\\{([^}]*)\\}\\}/g, "")
+            .replace(/onClick=\\{([\\s\\S]*?)\\}(?=\\s|>|\\n)/g, function (_full, expr) {
+              var idx = clickHandlers.length;
+              clickHandlers.push(expr.trim());
+              return 'data-aether-click="' + idx + '"';
+            })
+            .replace(/on(?:Change|Submit)=\\{[^}]*\\}/g, "")
+            .replace(/\\{([a-zA-Z_][a-zA-Z0-9_]*)\\}/g, function (_m, ident) {
+              return ident in stateValues ? String(stateValues[ident]) : ident;
+            });
+
+          root.innerHTML = html;
+
+          var clickable = root.querySelectorAll("[data-aether-click]");
+          clickable.forEach(function (el) {
+            el.addEventListener("click", function () {
+              var expr = clickHandlers[Number(el.getAttribute("data-aether-click"))];
+              if (!expr) return;
+              var incMatch = expr.match(/(\\w+)\\s*\\(\\s*\\(?(\\w+)\\)?\\s*=>\\s*\\2\\s*\\+\\s*(\\d+)\\s*\\)/);
+              if (incMatch && setterToVar[incMatch[1]]) {
+                var target = setterToVar[incMatch[1]];
+                stateValues[target] = Number(stateValues[target] || 0) + Number(incMatch[3]);
+                render();
+                return;
+              }
+              var toggleMatch = expr.match(/(\\w+)\\s*\\(\\s*\\(?(\\w+)\\)?\\s*=>/);
+              if (toggleMatch && setterToVar[toggleMatch[1]]) {
+                var tVar = setterToVar[toggleMatch[1]];
+                if (typeof stateValues[tVar] === "boolean") {
+                  stateValues[tVar] = !stateValues[tVar];
+                } else if (stateValues[tVar] === "dark") {
+                  stateValues[tVar] = "light";
+                } else if (stateValues[tVar] === "light") {
+                  stateValues[tVar] = "dark";
+                }
+                render();
+              }
+            });
+          });
+        }
+
+        render();
       })();
     </script>
   </body>

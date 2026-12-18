@@ -20,28 +20,41 @@ import { HintTooltip } from "./HintTooltip";
 interface PreviewProps {
   onRunProject: () => void;
   getAllFiles: () => ProjectFileRecord[];
+  template?: string;
+  previewRevision?: number;
 }
+
+const LIVE_WEB_TEMPLATES = new Set([
+  "react-vite",
+  "typescript-vite",
+  "nextjs",
+  "javascript",
+  "node-http",
+]);
 
 type ViewportPreset = "desktop" | "tablet" | "mobile";
 
 export const Preview = React.memo(function Preview({
   onRunProject,
   getAllFiles,
+  template,
+  previewRevision = 0,
 }: PreviewProps) {
   const { status, previewUrl, previewPort, errorMessage } = useRun();
   const [reloadNonce, setReloadNonce] = useState(0);
   const [viewport, setViewport] = useState<ViewportPreset>("desktop");
-  const [instantFallback, setInstantFallback] = useState(false);
+  const [instantFallback, setInstantFallback] = useState(() =>
+    template ? LIVE_WEB_TEMPLATES.has(template) : false
+  );
 
   const frameWidth =
     viewport === "mobile" ? "390px" : viewport === "tablet" ? "768px" : "100%";
 
   const instantSrcDoc = useMemo(() => {
-    if (!instantFallback && previewUrl) return "";
-    if (!instantFallback) return "";
+    if (!instantFallback || previewUrl) return "";
     return buildInstantPreviewHtml(getAllFiles());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instantFallback, reloadNonce, previewUrl]);
+  }, [instantFallback, reloadNonce, previewUrl, previewRevision]);
 
   const showInstant = instantFallback && !previewUrl;
 
@@ -74,7 +87,7 @@ export const Preview = React.memo(function Preview({
         <div className="flex items-center gap-1">
           {!previewUrl && (
             <HintTooltip
-              label="Toggle zero-boot static/console preview"
+              label="Toggle live stack preview (React, Next.js, HTML/JS)"
               side="top"
             >
               <button
@@ -90,7 +103,21 @@ export const Preview = React.memo(function Preview({
                 }`}
               >
                 <Eye className="size-3" />
-                <span className="hidden md:inline">Static</span>
+                <span className="hidden md:inline">
+                  {showInstant ? "Live Preview" : "Live Preview"}
+                </span>
+              </button>
+            </HintTooltip>
+          )}
+          {!previewUrl && showInstant && (
+            <HintTooltip label="Boot full Node/WebContainer dev server" side="top">
+              <button
+                type="button"
+                onClick={onRunProject}
+                className="flex items-center gap-1 rounded bg-[#FF6B00] px-1.5 py-0.5 text-[11px] font-semibold text-[#050505] hover:opacity-90"
+              >
+                <Play className="size-3" />
+                <span className="hidden lg:inline">Run Server</span>
               </button>
             </HintTooltip>
           )}
