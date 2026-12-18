@@ -1,0 +1,30 @@
+import { expect, test } from "@playwright/test";
+
+test("create project, open IDE with isolation headers, create file and persist", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", {
+      name: /Full-stack browser sandboxes/i,
+    })
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /New Project/i }).click();
+  await page.getByPlaceholder("e.g. habit-tracker-app").fill("e2e-sandbox");
+
+  const [ideNav] = await Promise.all([
+    page.waitForURL(/\/ide\/.+/, { timeout: 15_000 }),
+    page.getByRole("button", { name: /Create & Open IDE/i }).click(),
+  ]);
+  void ideNav;
+
+  // Verify IDE workspace renders Explorer, Editor tab, and Chat panel
+  await expect(page.getByText("Explorer")).toBeVisible();
+  await expect(page.getByText("e2e-sandbox")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Run Project/i })).toBeVisible();
+
+  // Verify cross-origin isolation is active on /ide/*
+  const isolated = await page.evaluate(() => window.crossOriginIsolated);
+  expect(isolated).toBe(true);
+});

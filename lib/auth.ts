@@ -1,0 +1,171 @@
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { cookies } from "next/headers";
+
+export const SESSION_COOKIE_NAME = "aethercode_session";
+
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string | null;
+}
+
+interface SessionPayload extends SessionUser {
+  exp: number;
+}
+
+const globalForAuth = globalThis as unknown as {
+  __devAuthSecret?: string;
+};
+
+function getSecret(): string {
+  const configured = process.env.AUTH_SECRET?.trim();
+  if (configured) {
+    if (process.env.NODE_ENV === "production" && configured.length < 32) {
+      throw new Error(
+        "AUTH_SECRET must be at least 32 characters in production."
+      );
+    }
+    return configured;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET environment variable is required in production.");
+  }
+
+  if (!globalForAuth.__devAuthSecret) {
+    globalForAuth.__devAuthSecret = randomBytes(32).toString("hex");
+  }
+  return globalForAuth.__devAuthSecret;
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  const derived = scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const [salt, expectedHex] = storedHash.split(":");
+  if (!salt || !expectedHex) return false;
+  const derived = scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return timingSafeEqual(derived, expected);
+}
+
+function signSegment(dataB64: string): string {
+  return createHmac("sha256", getSecret()).update(dataB64).digest("base64url");
+}
+
+export async function signSessionToken(user: SessionUser): Promise<string> {
+  const payload: SessionPayload = {
+    ...user,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString(
+    "base64url"
+  );
+  const sig = signSegment(encoded);
+  return `${encoded}.${sig}`;
+}
+
+export async function verifySessionToken(
+  token: string
+): Promise<SessionUser | null> {
+  try {
+    const [encoded, sig] = token.split(".");
+    if (!encoded || !sig) return null;
+
+    const expectedSig = signSegment(encoded);
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (
+      sigBuf.length !== expectedBuf.length ||
+      !timingSafeEqual(sigBuf, expectedBuf)
+    ) {
+      return null;
+    }
+
+    const payload = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf-8")
+    ) as Partial<SessionPayload>;
+
+    if (
+      typeof payload.id !== "string" ||
+      typeof payload.email !== "string" ||
+      typeof payload.exp !== "number" ||
+      payload.exp < Date.now()
+    ) {
+      return null;
+    }
+
+    return {
+      id: payload.id,
+      email: payload.email,
+      name: typeof payload.name === "string" ? payload.name : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isHttpsRequest(req: Request): boolean {
+  const forwardedProto = req.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto) {
+    return forwardedProto === "https";
+  }
+  try {
+    return new URL(req.url).protocol === "https:";
+  } catch {
+    return process.env.NODE_ENV === "production";
+  }
+}
+
+export async function buildSessionCookieOptions(req: Request) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isHttpsRequest(req),
+    path: "/",
+    maxAge: 60 * 60 * 24 * 7,
+  };
+}
+
+export async function getSessionUser(): Promise<SessionUser | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+    return await verifySessionToken(token);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether a project is accessible to the current session user.
+ * Guest projects (userId === null) are accessible to anonymous guests;
+ * owned projects are accessible ONLY to their matching userId.
+ */
+export function canAccessProject(
+  projectUserId: string | null,
+  sessionUser: SessionUser | null
+): boolean {
+  if (projectUserId === null) return true;
+  if (!sessionUser) return false;
+  return projectUserId === sessionUser.id;
+}
+
+/**
+ * Returns a Prisma `where` clause fragment enforcing project ownership at
+ * query time (IDOR defense-in-depth).
+ */
+export function projectOwnershipWhere(sessionUser: SessionUser | null) {
+  return sessionUser
+    ? { OR: [{ userId: sessionUser.id }, { userId: null }] }
+    : { userId: null };
+}

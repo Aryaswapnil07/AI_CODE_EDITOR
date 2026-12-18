@@ -32,6 +32,12 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local SQLite & generated Prisma client
+prisma/*.db
+prisma/*.db-journal
+generated/prisma/
 
 # vercel
 .vercel
@@ -39,3 +45,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local AI agent skills & test artifacts (not needed on GitHub)
+/.agents/
+/.claude/
+/.cursor/
+/.devin/
+/playwright-report/
+/test-results/
