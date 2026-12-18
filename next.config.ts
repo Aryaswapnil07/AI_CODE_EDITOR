@@ -2,11 +2,11 @@ import type { NextConfig } from "next";
 
 const ContentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com wss://*.webcontainer-api.io wss://*.webcontainer.io https://registry.npmjs.org https://generativelanguage.googleapis.com",
+  "connect-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com wss://*.webcontainer-api.io wss://*.webcontainer.io https://registry.npmjs.org https://generativelanguage.googleapis.com http://localhost:11434 http://127.0.0.1:11434",
   "frame-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",

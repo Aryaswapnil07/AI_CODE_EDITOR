@@ -111,17 +111,21 @@ export async function POST(
       }
     }
 
-    const createdMessages = await db.$transaction(
-      parsed.data.messages.map((m) =>
-        db.message.create({
-          data: {
-            chatId: chatId!,
-            role: m.role,
-            content: m.content,
-          },
-        })
-      )
-    );
+    const createdMessages = await db.$transaction(async (tx) => {
+      const inserted = [];
+      for (const m of parsed.data.messages) {
+        inserted.push(
+          await tx.message.create({
+            data: {
+              chatId: chatId!,
+              role: m.role,
+              content: m.content,
+            },
+          })
+        );
+      }
+      return inserted;
+    });
 
     return Response.json({ chatId, messages: createdMessages }, { status: 201 });
   } catch (err) {

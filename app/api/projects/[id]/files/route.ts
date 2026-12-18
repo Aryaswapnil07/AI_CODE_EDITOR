@@ -100,9 +100,9 @@ export async function PUT(
       }))
       .filter((f) => !shouldSkipSnapshotPath(f.path));
 
-    await db.$transaction([
-      ...sanitized.map((file) =>
-        db.file.upsert({
+    await db.$transaction(async (tx) => {
+      for (const file of sanitized) {
+        await tx.file.upsert({
           where: {
             projectId_path: { projectId: auth.project.id, path: file.path },
           },
@@ -112,13 +112,13 @@ export async function PUT(
             path: file.path,
             content: file.content,
           },
-        })
-      ),
-      db.project.update({
+        });
+      }
+      await tx.project.update({
         where: { id: auth.project.id },
         data: { updatedAt: new Date() },
-      }),
-    ]);
+      });
+    });
 
     return Response.json({ saved: sanitized.length });
   } catch (err) {
@@ -182,16 +182,16 @@ export async function PATCH(
       },
     });
 
-    await db.$transaction(
-      children.map((file) =>
-        db.file.update({
+    await db.$transaction(async (tx) => {
+      for (const file of children) {
+        await tx.file.update({
           where: { id: file.id },
           data: {
             path: `${newPath}${file.path.slice(oldPath.length)}`,
           },
-        })
-      )
-    );
+        });
+      }
+    });
 
     return Response.json({ renamed: children.length });
   } catch (err) {

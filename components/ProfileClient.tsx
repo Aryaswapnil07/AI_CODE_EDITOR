@@ -298,7 +298,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                 <Button
                   variant="outline"
                   className="h-10 border-border bg-card px-3.5 text-xs hover:border-[var(--accent-orange)]/70"
-                  render={<Link href={`/ide/${latestProject.id}`} />}
+                  render={<a href={`/ide/${latestProject.id}`} />}
                   nativeButton={false}
                 >
                   Open Latest IDE
@@ -918,12 +918,12 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <TemplateLogo templateId={proj.template} size="sm" />
-                          <Link
+                          <a
                             href={`/ide/${proj.id}`}
                             className="truncate text-xs font-medium text-foreground hover:text-[var(--accent-orange-ink)]"
                           >
                             {proj.name}
-                          </Link>
+                          </a>
                           <Badge
                             variant="outline"
                             className="font-mono text-[10px]"
@@ -942,7 +942,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                         variant="outline"
                         size="sm"
                         className="h-8 text-xs hover:border-[var(--accent-orange)]/70"
-                        render={<Link href={`/ide/${proj.id}`} />}
+                        render={<a href={`/ide/${proj.id}`} />}
                         nativeButton={false}
                       >
                         Open IDE

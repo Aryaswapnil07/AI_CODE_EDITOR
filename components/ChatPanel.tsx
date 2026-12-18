@@ -133,11 +133,26 @@ export const ChatPanel = React.memo(function ChatPanel({
         ollamaConnected: boolean;
         geminiConfigured: boolean;
       };
-      setModels(data.models ?? []);
+      const allModels = data.models ?? [];
+      setModels(allModels);
       setOllamaConnected(data.ollamaConnected);
       setGeminiConfigured(data.geminiConfigured);
 
-      const providerModels = (data.models ?? []).filter(
+      // In production where server-side localhost Ollama is unreachable, seamlessly switch to Gemini or Sandbox AI
+      if (settings.provider === "ollama" && !data.ollamaConnected) {
+        const geminiModel = allModels.find((m) => m.provider === "gemini");
+        const demoModel = allModels.find((m) => m.provider === "demo");
+        if (geminiModel) {
+          updateSettings({ provider: "gemini", model: geminiModel.id });
+          return;
+        }
+        if (demoModel) {
+          updateSettings({ provider: "demo", model: demoModel.id });
+          return;
+        }
+      }
+
+      const providerModels = allModels.filter(
         (m) => m.provider === settings.provider
       );
       if (

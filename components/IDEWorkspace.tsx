@@ -163,8 +163,25 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
     resolve: (approved: boolean) => void;
   } | null>(null);
 
-  // Check WebContainer browser support once on client mount
+  // Check WebContainer browser support once on client mount; reload once if COOP/COEP headers were bypassed by soft navigation
   useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.isSecureContext &&
+      !window.crossOriginIsolated
+    ) {
+      const guardKey = `aethercode.coop_reload.${project.id}`;
+      try {
+        if (!window.sessionStorage.getItem(guardKey)) {
+          window.sessionStorage.setItem(guardKey, "1");
+          window.location.replace(window.location.href);
+          return;
+        }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+    }
+
     const check = isWebContainerSupported();
     runDispatch({ type: "setCrossOriginIsolated", isolated: check.supported });
     if (!check.supported) {
@@ -174,7 +191,7 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
         errorMessage: check.reason ?? "WebContainer unsupported",
       });
     }
-  }, [runDispatch]);
+  }, [project.id, runDispatch]);
 
   const getFileContent = useCallback((path: string): string => {
     return filesMapRef.current.get(normalizeProjectPath(path)) ?? "";

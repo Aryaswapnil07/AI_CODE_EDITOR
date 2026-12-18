@@ -269,7 +269,8 @@ export function DashboardClient({
         throw new Error(err.error || "Failed to create project");
       }
       const data = (await res.json()) as { project: DashboardProjectItem };
-      router.push(`/ide/${data.project.id}`);
+      // Full document navigation ensures /ide/:path* COOP/COEP headers apply on arrival
+      window.location.href = `/ide/${data.project.id}`;
     } catch (err) {
       setCreateError(
         err instanceof Error ? err.message : "Failed to create project"
@@ -706,12 +707,12 @@ export function DashboardClient({
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <TemplateLogo templateId={proj.template} size="sm" />
-                        <Link
+                        <a
                           href={`/ide/${proj.id}`}
                           className="truncate text-sm font-medium text-foreground transition-colors hover:text-[var(--accent-orange-ink)]"
                         >
                           {proj.name}
-                        </Link>
+                        </a>
                         <Badge variant="outline" className="font-mono text-[10px]">
                           {proj.template}
                         </Badge>
@@ -731,7 +732,7 @@ export function DashboardClient({
                       <Button
                         variant="outline"
                         className="h-10 px-3.5 text-xs"
-                        render={<Link href={`/ide/${proj.id}`} />}
+                        render={<a href={`/ide/${proj.id}`} />}
                         nativeButton={false}
                       >
                         Open IDE
