@@ -3,6 +3,7 @@ import {
   browserOllamaChatOnce,
   shouldUseBrowserDirectOllama,
 } from "./clientOllama";
+import { browserWebLlmChatOnce } from "./browserWebLlm";
 import { AGENT_SYSTEM_PROMPT } from "./context";
 import {
   AGENT_TOOLS,
@@ -90,7 +91,17 @@ export async function runBrowserAgent(
 
     let assistantMsg: ChatMessage;
     try {
-      if (
+      if (options.provider === "webllm") {
+        const payload = await browserWebLlmChatOnce({
+          model: options.model,
+          messages,
+          tools: AGENT_TOOLS,
+          stream: false,
+          temperature: options.temperature ?? 0.2,
+          signal: stepController.signal,
+        });
+        assistantMsg = payload.message;
+      } else if (
         options.provider === "ollama" &&
         shouldUseBrowserDirectOllama(options.ollamaUrl)
       ) {

@@ -22,6 +22,10 @@ import {
   browserOllamaCompleteFim,
   shouldUseBrowserDirectOllama,
 } from "@/lib/clientOllama";
+import {
+  browserWebLlmChatOnce,
+  browserWebLlmCompleteFim,
+} from "@/lib/browserWebLlm";
 import { detectLanguage } from "@/lib/fileTree";
 import { parseCodeBlocks } from "@/lib/parseCode";
 import {
@@ -304,6 +308,21 @@ export const Editor = React.memo(function Editor({
                 setSuggestError(null);
 
                 try {
+                  if (currentSettings.provider === "webllm") {
+                    const webLlmCompletion = await browserWebLlmCompleteFim({
+                      model: currentSettings.model,
+                      prefix,
+                      suffix,
+                      filePath: currentFile,
+                      language: activeLang,
+                      temperature: 0.1,
+                      maxTokens: 72,
+                    });
+                    setSuggestStatus("idle");
+                    resolve(webLlmCompletion);
+                    return;
+                  }
+
                   if (
                     currentSettings.provider === "ollama" &&
                     shouldUseBrowserDirectOllama(currentSettings.ollamaUrl)
@@ -436,7 +455,15 @@ export const Editor = React.memo(function Editor({
 
     try {
       let rawContent = "";
-      if (
+      if (settings.provider === "webllm") {
+        const webLlmData = await browserWebLlmChatOnce({
+          model: settings.model,
+          stream: false,
+          temperature: 0.1,
+          messages: cmdKMessages,
+        });
+        rawContent = webLlmData.message?.content ?? "";
+      } else if (
         settings.provider === "ollama" &&
         shouldUseBrowserDirectOllama(settings.ollamaUrl)
       ) {

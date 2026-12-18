@@ -1,4 +1,4 @@
-export type LLMProviderId = "ollama" | "gemini" | "demo";
+export type LLMProviderId = "ollama" | "webllm" | "gemini" | "demo";
 
 export interface ToolCallFunction {
   name: string;

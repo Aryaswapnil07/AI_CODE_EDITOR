@@ -48,6 +48,14 @@ import {
 } from "@/components/ui/trace";
 import { runBrowserAgent } from "@/lib/agent";
 import {
+  DEFAULT_WEBLLM_MODEL,
+  isWebGpuAvailable,
+  streamBrowserWebLlmChat,
+  subscribeWebLlmProgress,
+  WEBLLM_MODELS,
+  type WebLlmLoadProgress,
+} from "@/lib/browserWebLlm";
+import {
   probeBrowserOllama,
   resolveLocalLoopbackOrigin,
   shouldUseBrowserDirectOllama,
@@ -117,11 +125,20 @@ export const ChatPanel = React.memo(function ChatPanel({
   const [ollamaConnected, setOllamaConnected] = useState<boolean | null>(null);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
+  const [webLlmProgress, setWebLlmProgress] = useState<WebLlmLoadProgress | null>(
+    null
+  );
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastHandledExternalId = useRef<number>(0);
   const didAutoFallbackRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    return subscribeWebLlmProgress((progressState) => {
+      setWebLlmProgress(progressState);
+    });
+  }, []);
 
   const fetchModels = useCallback(async () => {
     setLoadingModels(true);
@@ -154,11 +171,18 @@ export const ChatPanel = React.memo(function ChatPanel({
         }
       }
 
+      if (isWebGpuAvailable()) {
+        allModels = [
+          ...allModels.filter((m) => m.provider !== "webllm"),
+          ...WEBLLM_MODELS,
+        ];
+      }
+
       setModels(allModels);
       setOllamaConnected(nextOllamaConnected);
       setGeminiConfigured(data.geminiConfigured);
 
-      // On initial mount only, fall back from unreachable cloud Ollama to Gemini or Sandbox AI
+      // On initial mount only, fall back from unreachable Ollama to Gemini, Browser WebGPU Qwen2.5-Coder, or Sandbox AI
       if (
         !didAutoFallbackRef.current &&
         settings.provider === "ollama" &&
@@ -166,11 +190,15 @@ export const ChatPanel = React.memo(function ChatPanel({
       ) {
         didAutoFallbackRef.current = true;
         const geminiModel = allModels.find((m) => m.provider === "gemini");
-        const demoModel = allModels.find((m) => m.provider === "demo");
         if (geminiModel) {
           updateSettings({ provider: "gemini", model: geminiModel.id });
           return;
         }
+        if (isWebGpuAvailable()) {
+          updateSettings({ provider: "webllm", model: DEFAULT_WEBLLM_MODEL });
+          return;
+        }
+        const demoModel = allModels.find((m) => m.provider === "demo");
         if (demoModel) {
           updateSettings({ provider: "demo", model: demoModel.id });
           return;
@@ -353,29 +381,38 @@ export const ChatPanel = React.memo(function ChatPanel({
             settings.provider === "ollama" &&
             shouldUseBrowserDirectOllama(settings.ollamaUrl);
 
-          const res = useDirectBrowserOllama
-            ? await streamBrowserOllamaChat({
-                model: settings.model,
-                messages: apiMessages,
-                stream: true,
-                temperature: settings.temperature,
-                ollamaUrl: settings.ollamaUrl,
-                signal: controller.signal,
-              })
-            : await fetch("/api/chat", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                signal: controller.signal,
-                body: JSON.stringify({
-                  provider: settings.provider,
+          const res =
+            settings.provider === "webllm"
+              ? await streamBrowserWebLlmChat({
                   model: settings.model,
                   messages: apiMessages,
                   stream: true,
                   temperature: settings.temperature,
-                  ollamaUrl: settings.ollamaUrl,
-                  geminiApiKey: settings.geminiApiKey || undefined,
-                }),
-              });
+                  signal: controller.signal,
+                })
+              : useDirectBrowserOllama
+                ? await streamBrowserOllamaChat({
+                    model: settings.model,
+                    messages: apiMessages,
+                    stream: true,
+                    temperature: settings.temperature,
+                    ollamaUrl: settings.ollamaUrl,
+                    signal: controller.signal,
+                  })
+                : await fetch("/api/chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                      provider: settings.provider,
+                      model: settings.model,
+                      messages: apiMessages,
+                      stream: true,
+                      temperature: settings.temperature,
+                      ollamaUrl: settings.ollamaUrl,
+                      geminiApiKey: settings.geminiApiKey || undefined,
+                    }),
+                  });
 
           if (!res.ok) {
             const errJson = (await res.json().catch(() => ({}))) as {
@@ -547,23 +584,30 @@ export const ChatPanel = React.memo(function ChatPanel({
           aria-label="LLM Provider"
           value={settings.provider}
           onChange={(e) => {
-            const nextProvider = e.target.value as "ollama" | "gemini" | "demo";
+            const nextProvider = e.target.value as
+              | "ollama"
+              | "webllm"
+              | "gemini"
+              | "demo";
             const nextModels = models.filter((m) => m.provider === nextProvider);
             updateSettings({
               provider: nextProvider,
               model:
                 nextModels[0]?.id ??
-                (nextProvider === "gemini"
-                  ? "gemini-2.5-flash"
-                  : nextProvider === "demo"
-                    ? "sandbox-agent-v1"
-                    : "qwen2.5-coder:3b"),
+                (nextProvider === "webllm"
+                  ? DEFAULT_WEBLLM_MODEL
+                  : nextProvider === "gemini"
+                    ? "gemini-2.5-flash"
+                    : nextProvider === "demo"
+                      ? "sandbox-agent-v1"
+                      : "qwen2.5-coder:3b"),
             });
           }}
           className="h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground outline-none focus:border-ring"
         >
-          <option value="ollama">Ollama</option>
-          <option value="gemini">Gemini</option>
+          <option value="ollama">Ollama (Local)</option>
+          <option value="webllm">Browser AI (WebGPU)</option>
+          <option value="gemini">Gemini (Cloud)</option>
           <option value="demo">Sandbox AI (Demo)</option>
         </select>
 
@@ -586,6 +630,33 @@ export const ChatPanel = React.memo(function ChatPanel({
         </select>
       </div>
 
+      {/* WebGPU Model Download Progress */}
+      {settings.provider === "webllm" &&
+        webLlmProgress &&
+        !webLlmProgress.ready && (
+          <div className="border-b border-border bg-[var(--surface-void)] px-3 py-2 text-[11px] text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium">
+                Loading in-browser WebGPU model...
+              </span>
+              <span className="shrink-0 font-mono text-[var(--accent-orange-ink)] tabular-nums">
+                {Math.round(webLlmProgress.progress * 100)}%
+              </span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full bg-[#FF6B00] transition-all duration-200"
+                style={{
+                  width: `${Math.max(4, Math.round(webLlmProgress.progress * 100))}%`,
+                }}
+              />
+            </div>
+            <p className="mt-1 truncate font-mono text-[10px] text-muted-foreground">
+              {webLlmProgress.text}
+            </p>
+          </div>
+        )}
+
       {/* Ollama / Gemini Connectivity Banner */}
       {settings.provider === "ollama" && ollamaConnected === false && (
         <div className="border-b border-[var(--accent-orange)]/35 bg-[var(--accent-orange-soft)] px-3 py-2 text-[11px] text-foreground">
@@ -596,34 +667,46 @@ export const ChatPanel = React.memo(function ChatPanel({
                 Local Ollama not detected at {settings.ollamaUrl}
               </p>
               <p className="text-muted-foreground">
-                {shouldUseBrowserDirectOllama(settings.ollamaUrl) ? (
-                  <>
-                    To use your own local Ollama on this deployed URL, allow
-                    browser origin in PowerShell:{" "}
-                    <code className="rounded bg-background px-1 py-0.5 font-mono text-[var(--accent-orange-ink)]">
-                      $env:OLLAMA_ORIGINS=&quot;*&quot;; ollama serve
-                    </code>
-                    {geminiConfigured ? ", switch to Gemini," : ""} or use Sandbox AI:
-                  </>
-                ) : (
-                  <>
-                    Start Ollama locally (
-                    <code className="rounded bg-background px-1 py-0.5 font-mono text-[var(--accent-orange-ink)]">
-                      ollama pull qwen2.5-coder:7b
-                    </code>
-                    ){geminiConfigured ? ", switch to Gemini," : ""} or test offline
-                    right now:
-                  </>
-                )}
+                {shouldUseBrowserDirectOllama(settings.ollamaUrl)
+                  ? "Download & run the 1-click launcher so your desktop Ollama connects to this site, or run Qwen2.5-Coder directly in your browser:"
+                  : "Start local Ollama or switch to Browser WebGPU / Sandbox AI:"}
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
+                <a
+                  href="/scripts/start-ollama-windows.bat"
+                  download="start-ollama-windows.bat"
+                  className="rounded border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:border-[var(--accent-orange)]/60"
+                >
+                  Windows Launcher (.bat)
+                </a>
+                <a
+                  href="/scripts/start-ollama-mac-linux.sh"
+                  download="start-ollama-mac-linux.sh"
+                  className="rounded border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:border-[var(--accent-orange)]/60"
+                >
+                  Mac/Linux (.sh)
+                </a>
                 <button
                   type="button"
                   onClick={fetchModels}
                   className="rounded border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:border-[var(--accent-orange)]/60"
                 >
-                  Retry Local Ollama
+                  Retry
                 </button>
+                {isWebGpuAvailable() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSettings({
+                        provider: "webllm",
+                        model: DEFAULT_WEBLLM_MODEL,
+                      })
+                    }
+                    className="rounded border border-[var(--accent-orange)]/50 bg-[var(--accent-orange-soft)] px-2 py-0.5 font-medium text-[var(--accent-orange-ink)] hover:opacity-90"
+                  >
+                    Use Browser Qwen2.5 (WebGPU)
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() =>
@@ -632,9 +715,9 @@ export const ChatPanel = React.memo(function ChatPanel({
                       model: "sandbox-agent-v1",
                     })
                   }
-                  className="rounded border border-[var(--accent-orange)]/50 bg-[var(--accent-orange-soft)] px-2 py-0.5 font-medium text-[var(--accent-orange-ink)] hover:opacity-90"
+                  className="rounded border border-border bg-card px-2 py-0.5 font-medium text-muted-foreground hover:text-foreground"
                 >
-                  Use Offline Sandbox AI
+                  Sandbox AI
                 </button>
               </div>
             </div>

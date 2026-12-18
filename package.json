@@ -15,6 +15,7 @@
     "@base-ui/react": "^1.9.0",
     "@gsap/react": "^2.1.2",
     "@libsql/client": "^0.18.0",
+    "@mlc-ai/web-llm": "^0.2.89",
     "@monaco-editor/react": "^4.7.0",
     "@prisma/adapter-libsql": "^7.10.1",
     "@prisma/client": "^7.10.1",

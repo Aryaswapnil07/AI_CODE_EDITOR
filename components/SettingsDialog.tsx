@@ -40,6 +40,7 @@ interface SettingsDialogProps {
 
 const PROVIDER_ITEMS: Array<{ label: string; value: LLMProviderId }> = [
   { label: "Ollama (Local)", value: "ollama" },
+  { label: "Browser AI (WebGPU Qwen2.5-Coder)", value: "webllm" },
   { label: "Google Gemini (Cloud)", value: "gemini" },
   { label: "Sandbox AI (Offline Demo)", value: "demo" },
 ];
