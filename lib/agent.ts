@@ -1,4 +1,8 @@
 import type { ChatMessage, LLMProviderId } from "@/providers/types";
+import {
+  browserOllamaChatOnce,
+  shouldUseBrowserDirectOllama,
+} from "./clientOllama";
 import { AGENT_SYSTEM_PROMPT } from "./context";
 import {
   AGENT_TOOLS,
@@ -86,29 +90,47 @@ export async function runBrowserAgent(
 
     let assistantMsg: ChatMessage;
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: stepController.signal,
-        body: JSON.stringify({
-          provider: options.provider,
+      if (
+        options.provider === "ollama" &&
+        shouldUseBrowserDirectOllama(options.ollamaUrl)
+      ) {
+        const payload = await browserOllamaChatOnce({
           model: options.model,
           messages,
           tools: AGENT_TOOLS,
           stream: false,
           temperature: options.temperature ?? 0.2,
           ollamaUrl: options.ollamaUrl,
-          geminiApiKey: options.geminiApiKey,
-        }),
-      });
+          signal: stepController.signal,
+        });
+        assistantMsg = payload.message;
+      } else {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: stepController.signal,
+          body: JSON.stringify({
+            provider: options.provider,
+            model: options.model,
+            messages,
+            tools: AGENT_TOOLS,
+            stream: false,
+            temperature: options.temperature ?? 0.2,
+            ollamaUrl: options.ollamaUrl,
+            geminiApiKey: options.geminiApiKey,
+          }),
+        });
 
-      if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || `Provider returned ${res.status}`);
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as {
+            error?: string;
+          };
+          throw new Error(errBody.error || `Provider returned ${res.status}`);
+        }
+
+        const payload = (await res.json()) as { message: ChatMessage };
+        assistantMsg = payload.message;
       }
-
-      const payload = (await res.json()) as { message: ChatMessage };
-      assistantMsg = payload.message;
       options.onStep({
         id: thinkStepId,
         iteration: i,

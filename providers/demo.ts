@@ -29,6 +29,16 @@ function extractTargetFileFromMessages(messages: ChatMessage[]): {
       return { path: activeMatch[1].trim(), content: activeMatch[2] };
     }
   }
+  const listMsg = messages.find((m) => m.name === "list_files");
+  if (listMsg?.content) {
+    const lines = listMsg.content
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const preferred =
+      lines.find((l) => /\.(jsx|tsx|py|java|c|js|ts)$/.test(l)) ?? lines[0];
+    if (preferred) return { path: preferred, content: "" };
+  }
   return { path: "src/App.jsx", content: "" };
 }
 

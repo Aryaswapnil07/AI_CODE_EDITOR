@@ -6,7 +6,7 @@ import { SsrfGuardError } from "@/lib/ssrfGuard";
 import { getProvider } from "@/providers";
 
 const toolCallSchema = z.object({
-  id: z.string().max(128).optional(),
+  id: z.string().max(128).nullish().transform((v) => v ?? undefined),
   type: z.literal("function").optional(),
   function: z.object({
     name: z.string().min(1).max(64),
@@ -16,10 +16,14 @@ const toolCallSchema = z.object({
 
 const chatMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "tool"]),
-  content: z.string().max(48_000),
-  name: z.string().max(64).optional(),
+  content: z
+    .string()
+    .max(48_000)
+    .nullish()
+    .transform((v) => v ?? ""),
+  name: z.string().max(64).nullish().transform((v) => v ?? undefined),
   tool_calls: z.array(toolCallSchema).max(16).optional(),
-  tool_call_id: z.string().max(128).optional(),
+  tool_call_id: z.string().max(128).nullish().transform((v) => v ?? undefined),
 });
 
 const toolDefSchema = z.object({

@@ -47,6 +47,12 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { runBrowserAgent } from "@/lib/agent";
+import {
+  probeBrowserOllama,
+  resolveLocalLoopbackOrigin,
+  shouldUseBrowserDirectOllama,
+  streamBrowserOllamaChat,
+} from "@/lib/clientOllama";
 import { buildProjectContext, CODE_EDIT_SYSTEM_PROMPT } from "@/lib/context";
 import { readNdjsonStream } from "@/lib/ndjson";
 import { parseCodeBlocks } from "@/lib/parseCode";
@@ -115,6 +121,7 @@ export const ChatPanel = React.memo(function ChatPanel({
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastHandledExternalId = useRef<number>(0);
+  const didAutoFallbackRef = useRef<boolean>(false);
 
   const fetchModels = useCallback(async () => {
     setLoadingModels(true);
@@ -133,13 +140,31 @@ export const ChatPanel = React.memo(function ChatPanel({
         ollamaConnected: boolean;
         geminiConfigured: boolean;
       };
-      const allModels = data.models ?? [];
+      let allModels = data.models ?? [];
+      let nextOllamaConnected = Boolean(data.ollamaConnected);
+
+      if (!nextOllamaConnected && resolveLocalLoopbackOrigin(settings.ollamaUrl)) {
+        const directProbe = await probeBrowserOllama(settings.ollamaUrl);
+        if (directProbe.connected) {
+          nextOllamaConnected = true;
+          allModels = [
+            ...directProbe.models,
+            ...allModels.filter((m) => m.provider !== "ollama"),
+          ];
+        }
+      }
+
       setModels(allModels);
-      setOllamaConnected(data.ollamaConnected);
+      setOllamaConnected(nextOllamaConnected);
       setGeminiConfigured(data.geminiConfigured);
 
-      // In production where server-side localhost Ollama is unreachable, seamlessly switch to Gemini or Sandbox AI
-      if (settings.provider === "ollama" && !data.ollamaConnected) {
+      // On initial mount only, fall back from unreachable cloud Ollama to Gemini or Sandbox AI
+      if (
+        !didAutoFallbackRef.current &&
+        settings.provider === "ollama" &&
+        !nextOllamaConnected
+      ) {
+        didAutoFallbackRef.current = true;
         const geminiModel = allModels.find((m) => m.provider === "gemini");
         const demoModel = allModels.find((m) => m.provider === "demo");
         if (geminiModel) {
@@ -324,20 +349,33 @@ export const ChatPanel = React.memo(function ChatPanel({
             },
           ];
 
-          const res = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify({
-              provider: settings.provider,
-              model: settings.model,
-              messages: apiMessages,
-              stream: true,
-              temperature: settings.temperature,
-              ollamaUrl: settings.ollamaUrl,
-              geminiApiKey: settings.geminiApiKey || undefined,
-            }),
-          });
+          const useDirectBrowserOllama =
+            settings.provider === "ollama" &&
+            shouldUseBrowserDirectOllama(settings.ollamaUrl);
+
+          const res = useDirectBrowserOllama
+            ? await streamBrowserOllamaChat({
+                model: settings.model,
+                messages: apiMessages,
+                stream: true,
+                temperature: settings.temperature,
+                ollamaUrl: settings.ollamaUrl,
+                signal: controller.signal,
+              })
+            : await fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: controller.signal,
+                body: JSON.stringify({
+                  provider: settings.provider,
+                  model: settings.model,
+                  messages: apiMessages,
+                  stream: true,
+                  temperature: settings.temperature,
+                  ollamaUrl: settings.ollamaUrl,
+                  geminiApiKey: settings.geminiApiKey || undefined,
+                }),
+              });
 
           if (!res.ok) {
             const errJson = (await res.json().catch(() => ({}))) as {
@@ -558,25 +596,47 @@ export const ChatPanel = React.memo(function ChatPanel({
                 Local Ollama not detected at {settings.ollamaUrl}
               </p>
               <p className="text-muted-foreground">
-                Start Ollama locally (
-                <code className="rounded bg-background px-1 py-0.5 font-mono text-[var(--accent-orange-ink)]">
-                  ollama pull qwen2.5-coder:7b
-                </code>
-                ){geminiConfigured ? ", switch to Gemini," : ""} or test offline
-                right now:
+                {shouldUseBrowserDirectOllama(settings.ollamaUrl) ? (
+                  <>
+                    To use your own local Ollama on this deployed URL, allow
+                    browser origin in PowerShell:{" "}
+                    <code className="rounded bg-background px-1 py-0.5 font-mono text-[var(--accent-orange-ink)]">
+                      $env:OLLAMA_ORIGINS=&quot;*&quot;; ollama serve
+                    </code>
+                    {geminiConfigured ? ", switch to Gemini," : ""} or use Sandbox AI:
+                  </>
+                ) : (
+                  <>
+                    Start Ollama locally (
+                    <code className="rounded bg-background px-1 py-0.5 font-mono text-[var(--accent-orange-ink)]">
+                      ollama pull qwen2.5-coder:7b
+                    </code>
+                    ){geminiConfigured ? ", switch to Gemini," : ""} or test offline
+                    right now:
+                  </>
+                )}
               </p>
-              <button
-                type="button"
-                onClick={() =>
-                  updateSettings({
-                    provider: "demo",
-                    model: "sandbox-agent-v1",
-                  })
-                }
-                className="rounded border border-[var(--accent-orange)]/50 bg-[var(--accent-orange-soft)] px-2 py-0.5 font-medium text-[var(--accent-orange-ink)] hover:opacity-90"
-              >
-                Use Offline Sandbox AI
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={fetchModels}
+                  className="rounded border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:border-[var(--accent-orange)]/60"
+                >
+                  Retry Local Ollama
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({
+                      provider: "demo",
+                      model: "sandbox-agent-v1",
+                    })
+                  }
+                  className="rounded border border-[var(--accent-orange)]/50 bg-[var(--accent-orange-soft)] px-2 py-0.5 font-medium text-[var(--accent-orange-ink)] hover:opacity-90"
+                >
+                  Use Offline Sandbox AI
+                </button>
+              </div>
             </div>
           </div>
         </div>

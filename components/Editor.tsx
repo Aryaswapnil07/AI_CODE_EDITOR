@@ -17,6 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { buildFimContext } from "@/lib/context";
+import {
+  browserOllamaChatOnce,
+  browserOllamaCompleteFim,
+  shouldUseBrowserDirectOllama,
+} from "@/lib/clientOllama";
 import { detectLanguage } from "@/lib/fileTree";
 import { parseCodeBlocks } from "@/lib/parseCode";
 import {
@@ -299,6 +304,26 @@ export const Editor = React.memo(function Editor({
                 setSuggestError(null);
 
                 try {
+                  if (
+                    currentSettings.provider === "ollama" &&
+                    shouldUseBrowserDirectOllama(currentSettings.ollamaUrl)
+                  ) {
+                    const directCompletion = await browserOllamaCompleteFim({
+                      model: currentSettings.model,
+                      prefix,
+                      suffix,
+                      filePath: currentFile,
+                      language: activeLang,
+                      temperature: 0.1,
+                      maxTokens: 72,
+                      ollamaUrl: currentSettings.ollamaUrl,
+                      signal: controller.signal,
+                    });
+                    setSuggestStatus("idle");
+                    resolve(directCompletion);
+                    return;
+                  }
+
                   const res = await fetch("/api/complete", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -398,39 +423,56 @@ export const Editor = React.memo(function Editor({
       .join("\n")
       .slice(0, 12_000);
 
+    const cmdKMessages = [
+      {
+        role: "system" as const,
+        content: `You are performing a surgical inline edit on "${activeFile}". Return ONLY the complete updated file inside a fenced code block tagged with \`\`\`${detectLanguage(activeFile)}:${activeFile}\n...\n\`\`\`. No prose.`,
+      },
+      {
+        role: "user" as const,
+        content: `Instruction: ${cmdKInstruction.trim()}\n\n${rangeInfo}\n\nFull file (${activeFile}):\n\`\`\`\n${numberedPreview}\n\`\`\``,
+      },
+    ];
+
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider: settings.provider,
+      let rawContent = "";
+      if (
+        settings.provider === "ollama" &&
+        shouldUseBrowserDirectOllama(settings.ollamaUrl)
+      ) {
+        const directData = await browserOllamaChatOnce({
           model: settings.model,
           stream: false,
           temperature: 0.1,
           ollamaUrl: settings.ollamaUrl,
-          geminiApiKey: settings.geminiApiKey || undefined,
-          messages: [
-            {
-              role: "system",
-              content: `You are performing a surgical inline edit on "${activeFile}". Return ONLY the complete updated file inside a fenced code block tagged with \`\`\`${detectLanguage(activeFile)}:${activeFile}\n...\n\`\`\`. No prose.`,
-            },
-            {
-              role: "user",
-              content: `Instruction: ${cmdKInstruction.trim()}\n\n${rangeInfo}\n\nFull file (${activeFile}):\n\`\`\`\n${numberedPreview}\n\`\`\``,
-            },
-          ],
-        }),
-      });
+          messages: cmdKMessages,
+        });
+        rawContent = directData.message?.content ?? "";
+      } else {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: settings.provider,
+            model: settings.model,
+            stream: false,
+            temperature: 0.1,
+            ollamaUrl: settings.ollamaUrl,
+            geminiApiKey: settings.geminiApiKey || undefined,
+            messages: cmdKMessages,
+          }),
+        });
 
-      if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error || `Request failed (${res.status})`);
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(err.error || `Request failed (${res.status})`);
+        }
+
+        const data = (await res.json()) as {
+          message?: { content?: string };
+        };
+        rawContent = data.message?.content ?? "";
       }
-
-      const data = (await res.json()) as {
-        message?: { content?: string };
-      };
-      const rawContent = data.message?.content ?? "";
       const parsed = parseCodeBlocks(rawContent);
 
       let nextFileContent =

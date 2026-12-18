@@ -57,6 +57,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type { SessionUser } from "@/lib/auth";
+import { probeBrowserOllama } from "@/lib/clientOllama";
 import { PROJECT_TEMPLATES } from "@/lib/templates";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -217,15 +218,24 @@ export function DashboardClient({
     let active = true;
     fetch("/api/models")
       .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
+      .then(async (data) => {
         if (!active || !data) return;
-        const ollamaModels = Array.isArray(data.models)
+        let ollamaConnected = Boolean(data.ollamaConnected);
+        let ollamaModels = Array.isArray(data.models)
           ? data.models
               .filter((m: { provider: string }) => m.provider === "ollama")
               .map((m: { id: string }) => m.id)
           : [];
+        if (!ollamaConnected) {
+          const browserProbe = await probeBrowserOllama("http://localhost:11434");
+          if (!active) return;
+          if (browserProbe.connected) {
+            ollamaConnected = true;
+            ollamaModels = browserProbe.models.map((m) => m.id);
+          }
+        }
         setEnvStatus({
-          ollamaConnected: Boolean(data.ollamaConnected),
+          ollamaConnected,
           ollamaModels,
           geminiConfigured: Boolean(data.geminiConfigured),
         });
