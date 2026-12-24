@@ -67,17 +67,17 @@ export async function POST(req: Request) {
       );
     }
 
-    await db.$transaction([
-      db.twoFactorSetting.update({
+    await db.$transaction(async (tx) => {
+      await tx.twoFactorSetting.update({
         where: { userId: user.id },
         data: {
           enabled: false,
           totpSecretEncrypted: null,
           emailOtpEnabled: false,
         },
-      }),
-      db.recoveryCode.deleteMany({ where: { userId: user.id } }),
-    ]);
+      });
+      await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
+    });
 
     await writeAuditLog({
       userId: user.id,

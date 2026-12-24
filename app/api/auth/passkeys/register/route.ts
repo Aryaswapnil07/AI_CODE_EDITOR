@@ -135,12 +135,12 @@ export async function POST(req: Request) {
       expectedRpId: meta.rpId,
     });
 
-    await db.$transaction([
-      db.authToken.update({
+    await db.$transaction(async (tx) => {
+      await tx.authToken.update({
         where: { id: challengeRow.id },
         data: { usedAt: new Date() },
-      }),
-      db.passkey.create({
+      });
+      await tx.passkey.create({
         data: {
           userId: user.id,
           credentialId: verified.credentialId,
@@ -151,8 +151,8 @@ export async function POST(req: Request) {
           deviceName: parsed.data.deviceName,
           backedUp: verified.backedUp,
         },
-      }),
-    ]);
+      });
+    });
 
     await writeAuditLog({
       userId: user.id,

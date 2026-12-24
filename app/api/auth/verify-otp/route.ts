@@ -113,17 +113,15 @@ export async function POST(req: Request) {
       return Response.json({ error: "Invalid or expired OTP." }, { status: 401 });
     }
 
-    await db.$transaction([
-      db.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-      ...(user.emailVerifiedAt
-        ? []
-        : [
-            db.user.update({
-              where: { id: user.id },
-              data: { emailVerifiedAt: new Date() },
-            }),
-          ]),
-    ]);
+    await db.$transaction(async (tx) => {
+      await tx.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+      if (!user.emailVerifiedAt) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { emailVerifiedAt: new Date() },
+        });
+      }
+    });
 
     await ensureUserBootstrapRecords(user.id, { displayName: user.name });
     const { sessionUser } = await issueUserSession({

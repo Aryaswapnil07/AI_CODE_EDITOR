@@ -166,18 +166,18 @@ export async function POST(req: Request) {
     }
 
     const generatedCodes = generateRecoveryCodes(8);
-    await db.$transaction([
-      db.twoFactorSetting.update({
+    await db.$transaction(async (tx) => {
+      await tx.twoFactorSetting.update({
         where: { userId: sessionUser.id },
         data: { enabled: true, verifiedAt: new Date() },
-      }),
-      db.recoveryCode.deleteMany({ where: { userId: sessionUser.id } }),
-      ...generatedCodes.map((c) =>
-        db.recoveryCode.create({
+      });
+      await tx.recoveryCode.deleteMany({ where: { userId: sessionUser.id } });
+      for (const c of generatedCodes) {
+        await tx.recoveryCode.create({
           data: { userId: sessionUser.id, codeHash: c.hash },
-        })
-      ),
-    ]);
+        });
+      }
+    });
 
     await writeAuditLog({
       userId: sessionUser.id,

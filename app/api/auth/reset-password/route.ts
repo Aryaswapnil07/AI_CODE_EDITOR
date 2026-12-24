@@ -85,22 +85,23 @@ export async function POST(req: Request) {
     }
 
     const nextHash = hashPassword(parsed.data.password);
-    await db.$transaction([
-      db.authToken.update({
+    const uid = tokenRow.userId;
+    await db.$transaction(async (tx) => {
+      await tx.authToken.update({
         where: { id: tokenRow.id },
         data: { usedAt: new Date() },
-      }),
-      db.user.update({
-        where: { id: tokenRow.userId },
+      });
+      await tx.user.update({
+        where: { id: uid },
         data: {
           passwordHash: nextHash,
           passwordUpdatedAt: new Date(),
         },
-      }),
-      db.passwordHistory.create({
-        data: { userId: tokenRow.userId, passwordHash: nextHash },
-      }),
-    ]);
+      });
+      await tx.passwordHistory.create({
+        data: { userId: uid, passwordHash: nextHash },
+      });
+    });
 
     // Invalidate all existing sessions across devices on password reset
     await revokeOtherUserSessions(tokenRow.userId);

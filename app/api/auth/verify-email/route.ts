@@ -45,16 +45,17 @@ export async function POST(req: Request) {
       );
     }
 
-    await db.$transaction([
-      db.authToken.update({
+    const uid = row.userId;
+    await db.$transaction(async (tx) => {
+      await tx.authToken.update({
         where: { id: row.id },
         data: { usedAt: new Date() },
-      }),
-      db.user.update({
-        where: { id: row.userId },
+      });
+      await tx.user.update({
+        where: { id: uid },
         data: { emailVerifiedAt: new Date() },
-      }),
-    ]);
+      });
+    });
 
     await writeAuditLog({
       userId: row.userId,

@@ -144,15 +144,15 @@ export async function PATCH(req: Request) {
     }
 
     const nextHash = hashPassword(nextPlainPassword);
-    await db.$transaction([
-      db.user.update({
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
         where: { id: sessionUser.id },
         data: { passwordHash: nextHash, passwordUpdatedAt: new Date() },
-      }),
-      db.passwordHistory.create({
+      });
+      await tx.passwordHistory.create({
         data: { userId: sessionUser.id, passwordHash: nextHash },
-      }),
-    ]);
+      });
+    });
 
     await revokeOtherUserSessions(sessionUser.id, sessionUser.sid);
     await writeAuditLog({

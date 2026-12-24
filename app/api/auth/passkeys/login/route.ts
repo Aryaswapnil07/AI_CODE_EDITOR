@@ -118,19 +118,19 @@ export async function POST(req: Request) {
       previousCounter: passkey.counter,
     });
 
-    await db.$transaction([
-      db.authToken.update({
+    await db.$transaction(async (tx) => {
+      await tx.authToken.update({
         where: { id: challengeRow.id },
         data: { usedAt: new Date() },
-      }),
-      db.passkey.update({
+      });
+      await tx.passkey.update({
         where: { id: passkey.id },
         data: {
           counter: Math.max(passkey.counter, result.counter),
           lastUsedAt: new Date(),
         },
-      }),
-    ]);
+      });
+    });
 
     await ensureUserBootstrapRecords(passkey.user.id, {
       displayName: passkey.user.name,

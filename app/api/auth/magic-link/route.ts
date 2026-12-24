@@ -116,17 +116,15 @@ export async function GET(req: Request) {
     return Response.redirect(new URL("/login?error=account_unavailable", req.url));
   }
 
-  await db.$transaction([
-    db.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
-    ...(user.emailVerifiedAt
-      ? []
-      : [
-          db.user.update({
-            where: { id: user.id },
-            data: { emailVerifiedAt: new Date() },
-          }),
-        ]),
-  ]);
+  await db.$transaction(async (tx) => {
+    await tx.authToken.update({ where: { id: row.id }, data: { usedAt: new Date() } });
+    if (!user.emailVerifiedAt) {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: new Date() },
+      });
+    }
+  });
 
   await ensureUserBootstrapRecords(user.id, { displayName: user.name });
   await issueUserSession({ req, user, method: "magic_link" });

@@ -60,14 +60,14 @@ export async function POST(req: Request) {
     }
 
     const nextCodes = generateRecoveryCodes(8);
-    await db.$transaction([
-      db.recoveryCode.deleteMany({ where: { userId: user.id } }),
-      ...nextCodes.map((c) =>
-        db.recoveryCode.create({
+    await db.$transaction(async (tx) => {
+      await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
+      for (const c of nextCodes) {
+        await tx.recoveryCode.create({
           data: { userId: user.id, codeHash: c.hash },
-        })
-      ),
-    ]);
+        });
+      }
+    });
 
     await writeAuditLog({
       userId: user.id,

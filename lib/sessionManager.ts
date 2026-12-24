@@ -291,12 +291,12 @@ export async function rotateRefreshToken(
     Math.floor((existing.session.expiresAt.getTime() - Date.now()) / 1000)
   );
 
-  await db.$transaction([
-    db.refreshToken.update({
+  await db.$transaction(async (tx) => {
+    await tx.refreshToken.update({
       where: { id: existing.id },
       data: { usedAt: new Date() },
-    }),
-    db.refreshToken.create({
+    });
+    await tx.refreshToken.create({
       data: {
         userId: existing.userId,
         sessionId: existing.sessionId,
@@ -304,12 +304,12 @@ export async function rotateRefreshToken(
         tokenHash: nextRefresh.hash,
         expiresAt: existing.session.expiresAt,
       },
-    }),
-    db.session.update({
+    });
+    await tx.session.update({
       where: { id: existing.sessionId },
       data: { lastActiveAt: new Date() },
-    }),
-  ]);
+    });
+  });
 
   const sessionUser: SessionUser = {
     id: existing.user.id,
