@@ -7,7 +7,7 @@ import {
   getGuestProjectIds,
   getSessionUser,
   GUEST_COOKIE_NAME,
-  projectOwnershipWhere,
+  scopedProjectListWhere,
   signGuestProjectIds,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -24,10 +24,13 @@ export async function GET(
 ) {
   await connection();
   const { id } = await params;
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
 
   const project = await db.project.findFirst({
-    where: { AND: [{ id }, projectOwnershipWhere(user)] },
+    where: { AND: [{ id }, scopedProjectListWhere(user, guestIds)] },
     include: {
       _count: { select: { files: true, chats: true } },
     },
@@ -37,7 +40,10 @@ export async function GET(
     return Response.json({ error: "Project not found" }, { status: 404 });
   }
 
-  return Response.json({ project });
+  return Response.json(
+    { project },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function PATCH(
@@ -56,8 +62,9 @@ export async function PATCH(
 
   try {
     const { id } = await params;
+    const guestIds = await getGuestProjectIds();
     const existing = await db.project.findFirst({
-      where: { AND: [{ id }, projectOwnershipWhere(user)] },
+      where: { AND: [{ id }, scopedProjectListWhere(user, guestIds)] },
     });
 
     if (!existing) {
@@ -102,8 +109,9 @@ export async function DELETE(
 
   try {
     const { id } = await params;
+    const guestIds = await getGuestProjectIds();
     const existing = await db.project.findFirst({
-      where: { AND: [{ id }, projectOwnershipWhere(user)] },
+      where: { AND: [{ id }, scopedProjectListWhere(user, guestIds)] },
     });
 
     if (!existing) {
@@ -111,19 +119,16 @@ export async function DELETE(
     }
 
     await db.project.delete({ where: { id: existing.id } });
-    if (!user) {
-      const guestIds = await getGuestProjectIds();
-      if (guestIds && guestIds.includes(existing.id)) {
-        const cookieStore = await cookies();
-        const nextToken = await signGuestProjectIds(
-          guestIds.filter((gid) => gid !== existing.id)
-        );
-        cookieStore.set(
-          GUEST_COOKIE_NAME,
-          nextToken,
-          buildGuestCookieOptions(req)
-        );
-      }
+    if (guestIds && guestIds.includes(existing.id)) {
+      const cookieStore = await cookies();
+      const nextToken = await signGuestProjectIds(
+        guestIds.filter((gid) => gid !== existing.id)
+      );
+      cookieStore.set(
+        GUEST_COOKIE_NAME,
+        nextToken,
+        buildGuestCookieOptions(req)
+      );
     }
     return Response.json({ deleted: true, id });
   } catch (err) {

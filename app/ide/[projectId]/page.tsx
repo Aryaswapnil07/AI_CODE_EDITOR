@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Loader2 } from "lucide-react";
 import { IDEWorkspace } from "@/components/IDEWorkspace";
-import { projectOwnershipWhere, getSessionUser } from "@/lib/auth";
+import {
+  getGuestProjectIds,
+  getSessionUser,
+  scopedProjectListWhere,
+} from "@/lib/auth";
 import { db } from "@/lib/db";
 
 async function ProjectIdeLoader({
@@ -13,10 +17,13 @@ async function ProjectIdeLoader({
 }) {
   await connection();
   const { projectId } = await params;
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
 
   const project = await db.project.findFirst({
-    where: { AND: [{ id: projectId }, projectOwnershipWhere(user)] },
+    where: { AND: [{ id: projectId }, scopedProjectListWhere(user, guestIds)] },
     include: {
       files: {
         orderBy: { path: "asc" },

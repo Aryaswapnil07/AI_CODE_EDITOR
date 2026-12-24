@@ -57,6 +57,8 @@ export function completeLocalFim(input: LocalFimInput): string {
   const trimmed = currentLine.trimEnd();
   const indentMatch = currentLine.match(/^(\s*)/);
   const indent = indentMatch?.[1] ?? "";
+  const hasTrailingSpace = /[ \t]$/.test(currentLine);
+  const sp = (text: string) => (hasTrailingSpace ? text : ` ${text}`);
   const partialWordMatch = currentLine.match(/([a-zA-Z_#.][\w.]*)$/);
   const partialWord = partialWordMatch?.[1] ?? "";
 
@@ -103,9 +105,9 @@ export function completeLocalFim(input: LocalFimInput): string {
       return `"data.txt", "r", encoding="utf-8") as f:\n${indent}    content = f.read()`;
     }
     if (t === "try:") return `\n${indent}    pass\n${indent}except Exception as exc:\n${indent}    print(exc)`;
-    if (t === "return") return " None";
-    if (t.startsWith("import ")) return "json";
-    if (t.startsWith("from ")) return "typing import Any";
+    if (t === "return") return sp("None");
+    if (t.startsWith("import ") || t === "import") return sp("json");
+    if (t.startsWith("from ") || t === "from") return sp("typing import Any");
     if (t.endsWith(":")) return `\n${indent}    `;
 
     const pyPartial = matchPartialWord(partialWord, [
@@ -145,17 +147,17 @@ export function completeLocalFim(input: LocalFimInput): string {
   // 4. C / C++ continuous suggestions
   if (lang === "c") {
     const t = trimmed.trim();
-    if (t === "#include") return " <stdio.h>";
+    if (t === "#include") return sp("<stdio.h>");
     if (t.startsWith("#include <") && !t.includes(">")) return "stdio.h>";
     if (t.endsWith("printf(")) return `"%d\\n", count);`;
     if (t.endsWith("scanf(")) return `"%d", &value);`;
-    if (t.endsWith("std::cout <<")) return ` "Ready" << std::endl;`;
+    if (t.endsWith("std::cout <<")) return sp(`"Ready" << std::endl;`);
     if (t.startsWith("int main(") && !t.includes(")")) return "void) {\n    \n    return 0;\n}";
     if (t.startsWith("for (") && !t.includes(")")) return "int i = 0; i < n; i++) {\n        \n    }";
     if (t.startsWith("while (") && !t.includes(")")) return "i < n) {\n        i++;\n    }";
     if (t.startsWith("if (") && !t.includes(")")) return "ptr == NULL) {\n        return 1;\n    }";
     if (t.startsWith("typedef struct") && !t.includes("{")) return " {\n    int value;\n} Node;";
-    if (t === "return") return " 0;";
+    if (t === "return") return sp("0;");
 
     const cPartial = matchPartialWord(partialWord, [
       { trigger: "#include <stdio.h>", completion: "" },
@@ -203,12 +205,17 @@ export function completeLocalFim(input: LocalFimInput): string {
   if (/\.filter\s*\($/.test(t)) return `(item) => Boolean(item))`;
   if (/onClick=\{?$/.test(t)) return t.endsWith("{") ? `() => {}}` : `{() => {}}`;
   if (/className="?$/.test(t)) return t.endsWith('"') ? `card"` : `"card"`;
+  if (t.endsWith("console.")) return `log("ready");`;
   if (t.endsWith("=>")) return ` {\n${indent}  \n${indent}}`;
-  if (t.endsWith("const")) return " item = ";
-  if (t.endsWith("function")) return " handleAction() {\n  \n}";
-  if (t.endsWith("async function")) return " runTask() {\n  \n}";
+  if (t === "const" || t.endsWith(" const")) return sp("item = ");
+  if (t === "let" || t.endsWith(" let")) return sp("value = ");
+  if (t === "return") return sp("null;");
+  if (t === "await" || t.endsWith(" await")) return sp(`fetch("/api/health");`);
+  if (t === "export default") return sp(`function Page() {\n  return <main />;\n}`);
+  if (t.endsWith("function")) return sp("handleAction() {\n  \n}");
+  if (t.endsWith("async function")) return sp("runTask() {\n  \n}");
   if (t.endsWith("return (")) return `\n${indent}  <section className="card">\n${indent}    \n${indent}  </section>\n${indent}`;
-  if (t.endsWith("import")) return ` { useState } from "react";`;
+  if (t === "import") return sp(`{ useState } from "react";`);
   if (t.endsWith("fetch(")) return `"/api/health")`;
 
   const jsPartial = matchPartialWord(partialWord, [

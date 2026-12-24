@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
-import { getSessionUser, projectOwnershipWhere } from "@/lib/auth";
+import { getGuestProjectIds, getSessionUser, scopedProjectListWhere } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 
@@ -19,9 +19,12 @@ const appendMessagesSchema = z.object({
 });
 
 async function loadAuthorizedProject(projectId: string) {
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
   const project = await db.project.findFirst({
-    where: { AND: [{ id: projectId }, projectOwnershipWhere(user)] },
+    where: { AND: [{ id: projectId }, scopedProjectListWhere(user, guestIds)] },
   });
   if (!project) {
     return {
