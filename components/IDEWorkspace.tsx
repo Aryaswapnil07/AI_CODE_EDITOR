@@ -507,6 +507,8 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
           write: (chunk: string) => terminalRef.current?.write(chunk),
           onErrorLine: (line: string) =>
             runDispatch({ type: "pushTerminalError", line }),
+          readLine: () =>
+            terminalRef.current?.readLine() ?? Promise.resolve(""),
         };
         editorDispatch({ type: "setBottomTab", tab: "terminal" });
         runDispatch({ type: "clearTerminalErrors" });
@@ -542,6 +544,8 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
         getAllFiles(),
         {
           write: (chunk) => terminalRef.current?.write(chunk),
+          readLine: () =>
+            terminalRef.current?.readLine() ?? Promise.resolve(""),
         },
         {
           onStatus: (nextStatus, detail) => {

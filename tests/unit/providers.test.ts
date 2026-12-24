@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import {
+  executeCustomLanguageCommand,
+  runJavaWorkspace,
+} from "@/lib/browserRunners";
 import { sanitizeInlineCompletion } from "@/lib/context";
 import { completeLocalFim } from "@/lib/localFim";
 import {
@@ -252,5 +256,63 @@ describe("providers and preview fallback", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it("compiles and runs Java Scanner programs with interactive stdin tokens", async () => {
+    const javaSource = `
+import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+
+        Scanner sc = new Scanner(System.in);
+
+        int n, num;
+        int evenSum = 0, oddSum = 0;
+
+        System.out.print("Enter how many numbers: ");
+        n = sc.nextInt();
+
+        System.out.println("Enter the integers:");
+
+        for (int i = 1; i <= n; i++) {
+            num = sc.nextInt();
+
+            if (num % 2 == 0) {
+                evenSum = evenSum + num;
+            } else {
+                oddSum = oddSum + num;
+            }
+        }
+
+        System.out.println("Sum of Even Numbers = " + evenSum);
+        System.out.println("Sum of Odd Numbers = " + oddSum);
+
+        sc.close();
+    }
+}
+`;
+    const files = [{ path: "Main.java", content: javaSource }];
+    let compileOut = "";
+    const compileCode = await executeCustomLanguageCommand("javac Main.java", files, {
+      write: (chunk) => {
+        compileOut += chunk;
+      },
+    });
+    expect(compileOut).toContain("Compiled Main.java");
+    expect(compileCode).toBe(0);
+
+    const inputs = ["4", "10 15", "22", "7"];
+    let runOut = "";
+    const runCode = await runJavaWorkspace("Main.java", files, {
+      write: (chunk) => {
+        runOut += chunk;
+      },
+      readLine: async () => inputs.shift() ?? "",
+    });
+    expect(runCode).toBe(0);
+    expect(runOut).toContain("Enter how many numbers: ");
+    expect(runOut).toContain("Sum of Even Numbers = 32");
+    expect(runOut).toContain("Sum of Odd Numbers = 22");
   });
 });

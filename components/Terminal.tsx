@@ -2,6 +2,7 @@
 
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -41,6 +42,7 @@ export interface TerminalHandle {
   write: (data: string) => void;
   clear: () => void;
   focus: () => void;
+  readLine: () => Promise<string>;
 }
 
 interface TerminalProps {
@@ -123,6 +125,35 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
     const fallbackHistoryRef = useRef<string[]>([]);
     const fallbackHistIdxRef = useRef(-1);
     const jshLineRef = useRef("");
+    const stdinWaiterRef = useRef<{
+      buffer: string;
+      resolve: (line: string) => void;
+      reject: (err: Error) => void;
+    } | null>(null);
+
+    const requestStdinLine = useCallback(() => {
+      if (stdinWaiterRef.current) {
+        stdinWaiterRef.current.reject(new Error("Stdin superseded"));
+        stdinWaiterRef.current = null;
+      }
+      termRef.current?.focus();
+      return new Promise<string>((resolve, reject) => {
+        stdinWaiterRef.current = { buffer: "", resolve, reject };
+      });
+    }, []);
+
+    const makeInteractiveSink = useCallback(
+      (term: import("@xterm/xterm").Terminal) => ({
+        write: (chunk: string) => {
+          term.write(chunk);
+          appendTerminalBuffer(chunk);
+        },
+        onErrorLine: (line: string) =>
+          runDispatchRef.current({ type: "pushTerminalError", line }),
+        readLine: () => requestStdinLine(),
+      }),
+      [requestStdinLine]
+    );
 
     useImperativeHandle(
       ref,
@@ -141,8 +172,11 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
         focus() {
           termRef.current?.focus();
         },
+        readLine() {
+          return requestStdinLine();
+        },
       }),
-      [runDispatch]
+      [requestStdinLine, runDispatch]
     );
 
     useEffect(() => {
@@ -169,14 +203,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
         const [cmd, ...rest] = trimmed.split(/\s+/);
         const arg = rest.join(" ");
         const files = getAllFilesRef.current();
-        const sink = {
-          write: (chunk: string) => {
-            term.write(chunk);
-            appendTerminalBuffer(chunk);
-          },
-          onErrorLine: (line: string) =>
-            runDispatchRef.current({ type: "pushTerminalError", line }),
-        };
+        const sink = makeInteractiveSink(term);
 
         if (isCustomLanguageCommand(trimmed)) {
           term.writeln("");
@@ -194,7 +221,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
           term.writeln(
             "\x1b[90mFull Node.js & npm shell activates automatically when Cross-Origin Isolation is active.\x1b[0m"
           );
-        } else if (cmd === "clear") {
+        } else if (cmd === "clear" || cmd === "cls") {
           term.clear();
         } else if (cmd === "pwd") {
           term.writeln("\r\n/workspace");
@@ -256,6 +283,36 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
         });
 
         dataDisposable = term.onData((data) => {
+          const stdinWaiter = stdinWaiterRef.current;
+          if (stdinWaiter) {
+            if (data === "\r") {
+              const line = stdinWaiter.buffer;
+              stdinWaiterRef.current = null;
+              term.writeln("");
+              appendTerminalBuffer(`${line}\n`);
+              stdinWaiter.resolve(line);
+              return;
+            }
+            if (data === "\x03") {
+              stdinWaiterRef.current = null;
+              term.writeln("^C");
+              stdinWaiter.reject(new Error("Execution interrupted by user (Ctrl+C)"));
+              return;
+            }
+            if (data === "\x7f") {
+              if (stdinWaiter.buffer.length > 0) {
+                stdinWaiter.buffer = stdinWaiter.buffer.slice(0, -1);
+                term.write("\b \b");
+              }
+              return;
+            }
+            if (data >= " " && !data.startsWith("\x1b")) {
+              stdinWaiter.buffer += data;
+              term.write(data);
+            }
+            return;
+          }
+
           if (shellRef.current) {
             if (data === "\r") {
               const typed = jshLineRef.current.trim();
@@ -267,14 +324,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
                 void executeCustomLanguageCommand(
                   typed,
                   getAllFilesRef.current(),
-                  {
-                    write: (chunk) => {
-                      term.write(chunk);
-                      appendTerminalBuffer(chunk);
-                    },
-                    onErrorLine: (line) =>
-                      runDispatchRef.current({ type: "pushTerminalError", line }),
-                  }
+                  makeInteractiveSink(term)
                 ).finally(() => {
                   activeShell.write("\r");
                 });
@@ -363,6 +413,10 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
 
       return () => {
         disposed = true;
+        if (stdinWaiterRef.current) {
+          stdinWaiterRef.current.reject(new Error("Terminal disposed"));
+          stdinWaiterRef.current = null;
+        }
         dataDisposable?.dispose();
         resizeObserver?.disconnect();
         shellRef.current?.dispose();
@@ -533,14 +587,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
                   if (!term) return;
                   const files = getAllFilesRef.current();
                   const cur = activeFileRef.current ?? "";
-                  const sink = {
-                    write: (chunk: string) => {
-                      term.write(chunk);
-                      appendTerminalBuffer(chunk);
-                    },
-                    onErrorLine: (line: string) =>
-                      runDispatchRef.current({ type: "pushTerminalError", line }),
-                  };
+                  const sink = makeInteractiveSink(term);
                   const target =
                     cur ||
                     files.find((f) => /\.(py|java|c|ts|js|mjs)$/.test(f.path))

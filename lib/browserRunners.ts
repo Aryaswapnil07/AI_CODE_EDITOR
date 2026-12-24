@@ -5,6 +5,7 @@ import type { ProjectFileRecord } from "./fileTree";
 export interface RunnerSink {
   write: (chunk: string) => void;
   onErrorLine?: (line: string) => void;
+  readLine?: (promptText?: string) => Promise<string>;
 }
 
 interface PyodideInstance {
@@ -270,36 +271,373 @@ export async function runCWorkspace(
   }
 }
 
-function evaluateJavaToJs(rawJava: string): { mainClass: string; js: string } {
-  const classMatch = rawJava.match(/public\s+class\s+(\w+)/);
+function maskLiteralsAndStripComments(source: string): {
+  masked: string;
+  literals: string[];
+} {
+  const literals: string[] = [];
+  let out = "";
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    // Line comment
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < source.length && source[i] !== "\n") i++;
+      continue;
+    }
+
+    // Block comment
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+
+    // Double-quoted or single-quoted literal
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let lit = quote;
+      i++;
+      while (i < source.length) {
+        const c = source[i];
+        lit += c;
+        i++;
+        if (c === "\\" && i < source.length) {
+          lit += source[i];
+          i++;
+          continue;
+        }
+        if (c === quote) break;
+      }
+      const token = `__JSTR_${literals.length}__`;
+      literals.push(lit);
+      out += token;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return { masked: out, literals };
+}
+
+function unwrapJavaOuterClass(source: string): {
+  mainClass: string;
+  body: string;
+} {
+  const classMatch = source.match(/(?:public\s+|final\s+|abstract\s+)*class\s+(\w+)\s*(?:extends\s+\w+\s*)?(?:implements\s+[\w,\s]+\s*)?\{/);
   const mainClass = classMatch?.[1] ?? "Main";
+  if (!classMatch || classMatch.index === undefined) {
+    return { mainClass, body: source };
+  }
 
-  let js = rawJava
+  const openIdx = classMatch.index + classMatch[0].length - 1;
+  let depth = 0;
+  let closeIdx = -1;
+  for (let i = openIdx; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+    else if (source[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        closeIdx = i;
+        break;
+      }
+    }
+  }
+
+  if (closeIdx === -1) {
+    return {
+      mainClass,
+      body: source.slice(openIdx + 1),
+    };
+  }
+
+  return {
+    mainClass,
+    body: source.slice(openIdx + 1, closeIdx),
+  };
+}
+
+export function evaluateJavaToJs(rawJava: string): {
+  mainClass: string;
+  js: string;
+} {
+  const { masked, literals } = maskLiteralsAndStripComments(rawJava);
+
+  const withoutPkg = masked
     .replace(/^\s*package\s+[^;]+;\s*$/gm, "")
-    .replace(/^\s*import\s+[^;]+;\s*$/gm, "")
-    .replace(/public\s+class\s+\w+\s*\{/, "")
-    .replace(/\}\s*$/, "");
+    .replace(/^\s*import\s+[^;]+;\s*$/gm, "");
 
-  js = js
-    .replace(/public\s+static\s+void\s+main\s*\([^)]*\)\s*\{/g, "function main() {")
-    .replace(/(?:public|private|protected)?\s*(?:static\s+)?[\w<>[\]]+\s+(\w+)\s*\(([^)]*)\)\s*\{/g, (_m, fnName, params) => {
+  const { mainClass, body } = unwrapJavaOuterClass(withoutPkg);
+
+  const CONTROL_KEYWORDS = new Set([
+    "if",
+    "else",
+    "for",
+    "while",
+    "switch",
+    "catch",
+    "return",
+    "new",
+    "throw",
+    "case",
+    "synchronized",
+  ]);
+  const helperMethods = new Set<string>();
+
+  let js = body.replace(
+    /public\s+static\s+void\s+main\s*\([^)]*\)\s*(?:throws\s+[\w,\s.]+\s*)?\{/g,
+    "async function main() {"
+  );
+
+  js = js.replace(
+    /(?:(?:public|private|protected)\s+)?(?:static\s+)?(?:final\s+)?([\w<>[\]]+)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?:throws\s+[\w,\s.]+\s*)?\{/g,
+    (full, retType: string, fnName: string, params: string) => {
+      if (
+        CONTROL_KEYWORDS.has(retType) ||
+        CONTROL_KEYWORDS.has(fnName) ||
+        fnName === "main"
+      ) {
+        return full;
+      }
+      helperMethods.add(fnName);
       const cleanParams = params
         .split(",")
         .map((p: string) => p.trim())
         .filter(Boolean)
-        .map((p: string) => p.split(/\s+/).pop() ?? "")
+        .map((p: string) => p.replace(/\[\]$/, "").split(/\s+/).pop()?.replace(/\[\]$/, "") ?? "")
         .join(", ");
-      return `function ${fnName}(${cleanParams}) {`;
-    })
+      return `async function ${fnName}(${cleanParams}) {`;
+    }
+  );
+
+  js = js
     .replace(/System\.out\.println\s*\(([\s\S]*?)\)\s*;/g, "__println($1);")
     .replace(/System\.out\.print\s*\(([\s\S]*?)\)\s*;/g, "__print($1);")
     .replace(/System\.out\.printf\s*\(([\s\S]*?)\)\s*;/g, "__printf($1);")
-    .replace(/int\s*\[\]\s*(\w+)\s*=\s*\{([^}]+)\}\s*;/g, "let $1 = [$2];")
-    .replace(/(?:List<[^>]+>|var|int|double|float|long|boolean|String)\s+(\w+)/g, "let $1")
-    .replace(/(\w+)\.length\b/g, "$1.length")
-    .replace(/Arrays\.toString\(([^)]+)\)/g, "JSON.stringify($1)");
+    .replace(/System\.err\.println\s*\(([\s\S]*?)\)\s*;/g, "__println($1);")
+    .replace(/System\.exit\s*\([^)]*\)\s*;/g, "return;")
+    .replace(/new\s+Scanner\s*\([^)]*\)/g, "new __Scanner()")
+    .replace(/new\s+ArrayList\s*(?:<[^>]*>)?\s*\(\s*\)/g, "new __JavaList()")
+    .replace(/new\s+StringBuilder\s*\(([^)]*)\)/g, "new __StringBuilder($1)")
+    .replace(
+      /\b(\w+)\s*\.\s*(nextInt|nextLong|nextDouble|nextFloat|nextBoolean|nextLine|next|hasNextInt|hasNextDouble|hasNextLine|hasNext)\s*\(\s*\)/g,
+      "(await $1.$2())"
+    )
+    .replace(
+      /(?:final\s+)?(?:int|double|float|long|boolean|char|String)\s*\[\s*\]\s*(\w+)\s*=\s*\{([^}]+)\}\s*;/g,
+      "let $1 = [$2];"
+    )
+    .replace(
+      /(?:final\s+)?(?:int|long|double|float)\s*\[\s*\]\s*(\w+)\s*=\s*new\s+(?:int|long|double|float)\s*\[([^\]]+)\]\s*;/g,
+      "let $1 = new Array($2).fill(0);"
+    )
+    .replace(
+      /(?:final\s+)?boolean\s*\[\s*\]\s*(\w+)\s*=\s*new\s+boolean\s*\[([^\]]+)\]\s*;/g,
+      "let $1 = new Array($2).fill(false);"
+    )
+    .replace(
+      /(?:final\s+)?String\s*\[\s*\]\s*(\w+)\s*=\s*new\s+String\s*\[([^\]]+)\]\s*;/g,
+      'let $1 = new Array($2).fill("");'
+    )
+    .replace(
+      /(?:final\s+)?(?:Scanner|StringBuilder|String|boolean|double|float|long|int|char|byte|short|var|List<[^>]+>|ArrayList<[^>]+>)\s+([A-Za-z_]\w*)/g,
+      "let $1"
+    )
+    .replace(/Arrays\.toString\(([^)]+)\)/g, "JSON.stringify($1)")
+    .replace(/\.equals\s*\(([^)]+)\)/g, " === ($1)")
+    .replace(/\.equalsIgnoreCase\s*\(([^)]+)\)/g, ".toLowerCase() === String($1).toLowerCase()")
+    .replace(/\.charAt\s*\(([^)]+)\)/g, "[$1]")
+    .replace(/\.length\s*\(\s*\)/g, ".length")
+    .replace(/\.size\s*\(\s*\)/g, ".length");
+
+  for (const fn of helperMethods) {
+    const callRe = new RegExp(`(?<!async function )(?<!await )\\b${fn}\\s*\\(`, "g");
+    js = js.replace(callRe, `await ${fn}(`);
+  }
+
+  js = js.replace(/__JSTR_(\d+)__/g, (_m, idxStr) => literals[Number(idxStr)] ?? '""');
 
   return { mainClass, js };
+}
+
+class __JavaList<T = unknown> extends Array<T> {
+  add(val: T): boolean {
+    this.push(val);
+    return true;
+  }
+  get(idx: number): T {
+    return this[idx];
+  }
+  set(idx: number, val: T): T {
+    const prev = this[idx];
+    this[idx] = val;
+    return prev;
+  }
+  size(): number {
+    return this.length;
+  }
+}
+
+class __StringBuilder {
+  private buf = "";
+  constructor(initial = "") {
+    this.buf = String(initial ?? "");
+  }
+  append(val: unknown): this {
+    this.buf += String(val ?? "");
+    return this;
+  }
+  toString(): string {
+    return this.buf;
+  }
+}
+
+function createJavaScannerClass(
+  readLineFn: () => Promise<string>
+) {
+  return class __Scanner {
+    private tokenQueue: string[] = [];
+    private pendingRawLine: string | null = null;
+    private closed = false;
+
+    private async ensureTokens(): Promise<void> {
+      if (this.closed) {
+        throw new Error("IllegalStateException: Scanner closed");
+      }
+      while (this.tokenQueue.length === 0) {
+        const line =
+          this.pendingRawLine !== null
+            ? this.pendingRawLine
+            : await readLineFn();
+        this.pendingRawLine = null;
+        const parts = line.trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) {
+          this.tokenQueue.push(...parts);
+          return;
+        }
+      }
+    }
+
+    async next(): Promise<string> {
+      await this.ensureTokens();
+      return this.tokenQueue.shift() ?? "";
+    }
+
+    async nextLine(): Promise<string> {
+      if (this.closed) {
+        throw new Error("IllegalStateException: Scanner closed");
+      }
+      if (this.tokenQueue.length > 0) {
+        const rest = this.tokenQueue.join(" ");
+        this.tokenQueue = [];
+        return rest;
+      }
+      return await readLineFn();
+    }
+
+    async nextInt(): Promise<number> {
+      const tok = await this.next();
+      const parsed = Number.parseInt(tok, 10);
+      if (Number.isNaN(parsed)) {
+        throw new Error(`InputMismatchException: expected int, got '${tok}'`);
+      }
+      return parsed;
+    }
+
+    async nextLong(): Promise<number> {
+      return await this.nextInt();
+    }
+
+    async nextDouble(): Promise<number> {
+      const tok = await this.next();
+      const parsed = Number.parseFloat(tok);
+      if (Number.isNaN(parsed)) {
+        throw new Error(`InputMismatchException: expected double, got '${tok}'`);
+      }
+      return parsed;
+    }
+
+    async nextFloat(): Promise<number> {
+      return await this.nextDouble();
+    }
+
+    async nextBoolean(): Promise<boolean> {
+      const tok = (await this.next()).toLowerCase();
+      if (tok === "true") return true;
+      if (tok === "false") return false;
+      throw new Error(`InputMismatchException: expected boolean, got '${tok}'`);
+    }
+
+    async hasNext(): Promise<boolean> {
+      await this.ensureTokens();
+      return this.tokenQueue.length > 0;
+    }
+
+    async hasNextInt(): Promise<boolean> {
+      await this.ensureTokens();
+      return /^-?\d+$/.test(this.tokenQueue[0] ?? "");
+    }
+
+    async hasNextDouble(): Promise<boolean> {
+      await this.ensureTokens();
+      return !Number.isNaN(Number(this.tokenQueue[0] ?? "NaN"));
+    }
+
+    async hasNextLine(): Promise<boolean> {
+      return !this.closed;
+    }
+
+    close(): void {
+      this.closed = true;
+    }
+  };
+}
+
+const AsyncFunction = Object.getPrototypeOf(async function () {})
+  .constructor as new (...args: string[]) => (...fnArgs: unknown[]) => Promise<unknown>;
+
+export function compileJavaWorkspace(
+  entryPath: string,
+  files: ProjectFileRecord[]
+): { ok: true; mainClass: string; js: string } | { ok: false; error: string } {
+  const entry =
+    files.find((f) => f.path === entryPath) ??
+    files.find((f) => f.path.toLowerCase() === entryPath.toLowerCase()) ??
+    files.find((f) => f.path.endsWith(".java"));
+  if (!entry) {
+    return { ok: false, error: `javac: file not found: ${entryPath}` };
+  }
+  try {
+    const { mainClass, js } = evaluateJavaToJs(entry.content);
+    new AsyncFunction(
+      "__println",
+      "__print",
+      "__printf",
+      "__Scanner",
+      "__JavaList",
+      "__StringBuilder",
+      "Integer",
+      "Double",
+      "Character",
+      "Arrays",
+      `${js}\nif (typeof main === "function") { await main(); }`
+    );
+    return { ok: true, mainClass, js };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `${entry.path}: error: ${err instanceof Error ? err.message : "Compilation failed"}`,
+    };
+  }
 }
 
 export async function runJavaWorkspace(
@@ -307,39 +645,95 @@ export async function runJavaWorkspace(
   files: ProjectFileRecord[],
   sink: RunnerSink
 ): Promise<number> {
-  const entry =
-    files.find((f) => f.path === entryPath) ??
-    files.find((f) => f.path.endsWith(".java"));
-  if (!entry) {
-    writeErr(sink, `javac: file not found: ${entryPath}`);
+  const compiled = compileJavaWorkspace(entryPath, files);
+  if (!compiled.ok) {
+    writeErr(sink, compiled.error);
     return 1;
   }
 
-  const { js } = evaluateJavaToJs(entry.content);
-  let buf = "";
+  let lastInlinePrompt = "Enter input:";
   const __println = (...args: unknown[]) => {
-    buf += `${args.map((a) => String(a ?? "")).join(" ")}\n`;
+    const text = args.map((a) => String(a ?? "")).join(" ");
+    lastInlinePrompt = text || "Enter input:";
+    sink.write(`${text.replace(/\r?\n/g, "\r\n")}\r\n`);
   };
   const __print = (...args: unknown[]) => {
-    buf += args.map((a) => String(a ?? "")).join(" ");
+    const text = args.map((a) => String(a ?? "")).join(" ");
+    if (text.trim()) lastInlinePrompt = text;
+    sink.write(text.replace(/\r?\n/g, "\r\n"));
   };
   const __printf = (fmt: string, ...args: unknown[]) => {
-    buf += formatPrintfArgs(String(fmt), args);
+    const text = formatPrintfArgs(String(fmt), args);
+    if (text.trim()) lastInlinePrompt = text;
+    sink.write(text.replace(/\r?\n/g, "\r\n"));
+  };
+
+  const readStdinLine = async (): Promise<string> => {
+    if (sink.readLine) {
+      return await sink.readLine(lastInlinePrompt);
+    }
+    if (typeof window !== "undefined" && typeof window.prompt === "function") {
+      const val = window.prompt(lastInlinePrompt);
+      if (val === null) {
+        throw new Error("Input cancelled by user");
+      }
+      sink.write(`${val}\r\n`);
+      return val;
+    }
+    throw new Error("No interactive stdin available for Scanner");
+  };
+
+  const __Scanner = createJavaScannerClass(readStdinLine);
+  const IntegerShim = {
+    parseInt: (s: string, radix = 10) => Number.parseInt(String(s).trim(), radix),
+    valueOf: (s: string | number) => Number.parseInt(String(s).trim(), 10),
+    toString: (n: number, radix = 10) => Math.trunc(n).toString(radix),
+    MAX_VALUE: 2147483647,
+    MIN_VALUE: -2147483648,
+  };
+  const DoubleShim = {
+    parseDouble: (s: string) => Number.parseFloat(String(s).trim()),
+    valueOf: (s: string | number) => Number.parseFloat(String(s).trim()),
+  };
+  const CharacterShim = {
+    isDigit: (c: string) => /^\d$/.test(String(c)),
+    isLetter: (c: string) => /^[a-zA-Z]$/.test(String(c)),
+    isWhitespace: (c: string) => /^\s$/.test(String(c)),
+    toLowerCase: (c: string) => String(c).toLowerCase(),
+    toUpperCase: (c: string) => String(c).toUpperCase(),
+  };
+  const ArraysShim = {
+    toString: (arr: unknown[]) => `[${(arr ?? []).join(", ")}]`,
+    sort: (arr: number[]) => arr.sort((a, b) => Number(a) - Number(b)),
+    fill: (arr: unknown[], val: unknown) => arr.fill(val),
   };
 
   try {
-    const runner = new Function(
+    const runner = new AsyncFunction(
       "__println",
       "__print",
       "__printf",
-      `${js}\nif (typeof main === "function") { main(); }`
+      "__Scanner",
+      "__JavaList",
+      "__StringBuilder",
+      "Integer",
+      "Double",
+      "Character",
+      "Arrays",
+      `${compiled.js}\nif (typeof main === "function") { await main(); }`
     );
-    runner(__println, __print, __printf);
-    if (buf.length > 0) {
-      for (const line of buf.replace(/\n$/, "").split(/\r?\n/)) {
-        writeOut(sink, line);
-      }
-    }
+    await runner(
+      __println,
+      __print,
+      __printf,
+      __Scanner,
+      __JavaList,
+      __StringBuilder,
+      IntegerShim,
+      DoubleShim,
+      CharacterShim,
+      ArraysShim
+    );
     return 0;
   } catch (err) {
     writeErr(
@@ -423,9 +817,33 @@ export async function executeCustomLanguageCommand(
   }
 
   if (/^(?:javac|java)\b/i.test(trimmed)) {
-    const javaMatch = trimmed.match(/([^\s]+\.java)/i);
+    const javaFileMatch = trimmed.match(/([^\s;&]+\.java)\b/i);
+    const javaClassMatch = trimmed.match(/\bjava\s+(?:-cp\s+\S+\s+)?([A-Za-z_]\w*)\b/);
+    const target =
+      javaFileMatch?.[1] ??
+      (javaClassMatch ? `${javaClassMatch[1]}.java` : "Main.java");
+
+    const compileOnly =
+      /^javac\b/i.test(trimmed) && !/(?:&&|;|\|\|)\s*java\b/i.test(trimmed);
+    if (compileOnly) {
+      const compiled = compileJavaWorkspace(target, files);
+      if (!compiled.ok) {
+        writeErr(sink, compiled.error);
+        return 1;
+      }
+      writeOut(
+        sink,
+        `\x1b[32m✓ Compiled ${target} -> ${compiled.mainClass}.class\x1b[0m`
+      );
+      writeOut(
+        sink,
+        `\x1b[90mRun 'java ${compiled.mainClass}' or click Run File to execute.\x1b[0m`
+      );
+      return 0;
+    }
+
     writeOut(sink, "\x1b[90mCompiling and executing Java in browser...\x1b[0m");
-    return await runJavaWorkspace(javaMatch?.[1] ?? "Main.java", files, sink);
+    return await runJavaWorkspace(target, files, sink);
   }
 
   if (/^(?:gcc|cc|clang|\.\/app)\b/i.test(trimmed)) {

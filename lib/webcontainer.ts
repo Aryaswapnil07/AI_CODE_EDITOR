@@ -29,6 +29,7 @@ let mountMutex: Promise<unknown> = Promise.resolve();
 
 export interface TerminalSink {
   write: (chunk: string) => void;
+  readLine?: (promptText?: string) => Promise<string>;
 }
 
 const terminalBuffer: string[] = [];
@@ -424,6 +425,7 @@ export async function mountAndRunProject(
         appendTerminalBuffer(chunk);
       },
       onErrorLine: callbacks.onErrorLine,
+      readLine: sink.readLine,
     };
 
     if (isPy) {
