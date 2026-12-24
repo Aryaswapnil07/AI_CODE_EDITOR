@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sanitizeInlineCompletion } from "@/lib/context";
 import { completeLocalFim } from "@/lib/localFim";
+import {
+  isMidLineCursor,
+  shouldStopFimStream,
+  streamOllamaFim,
+} from "@/lib/ollamaFim";
 import { buildInstantPreviewHtml } from "@/lib/previewFallback";
 import { DemoProvider } from "@/providers/demo";
 import { formatFimFileHeader, parseInlineToolCalls } from "@/providers/ollama";
@@ -194,5 +199,58 @@ describe("providers and preview fallback", () => {
         prefix: "System.out.",
       })
     ).toContain("println");
+  });
+
+  it("stops Ollama FIM streams early, strips reasoning tags, and falls back to /api/chat", async () => {
+    expect(isMidLineCursor("const sum = ")).toBe(true);
+    expect(isMidLineCursor("def calc(x):")).toBe(false);
+    expect(shouldStopFimStream("<think>reasoning", true)).toBe(false);
+    expect(shouldStopFimStream("a + b;\nconst next = 1", true)).toBe(true);
+    expect(shouldStopFimStream("  return x\n\n", false)).toBe(true);
+
+    expect(
+      sanitizeInlineCompletion(
+        "<think>thinking</think>const total = items.length;",
+        "  cons",
+        ""
+      )
+    ).toBe("t total = items.length;");
+
+    // Balanced closing delimiter should NOT be stripped inside print(|)
+    expect(
+      sanitizeInlineCompletion("sum(items)", "print(", ")")
+    ).toBe("sum(items)");
+
+    // Mock /api/generate returning empty and /api/chat streaming NDJSON fallback
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ response: "", done: true }), {
+          status: 200,
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          [
+            JSON.stringify({ message: { content: "x + " }, done: false }),
+            JSON.stringify({ message: { content: "y\nignored" }, done: false }),
+          ].join("\n"),
+          { status: 200 }
+        )
+      );
+
+    try {
+      const result = await streamOllamaFim({
+        origin: "http://localhost:11434",
+        model: "qwen2.5-coder:3b",
+        prefix: "const sum = ",
+        suffix: "",
+        language: "typescript",
+      });
+      expect(result).toContain("x + y");
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

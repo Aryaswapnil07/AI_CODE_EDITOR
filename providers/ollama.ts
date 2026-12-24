@@ -1,4 +1,4 @@
-import { sanitizeInlineCompletion } from "@/lib/context";
+import { formatFimFileHeader, streamOllamaFim } from "@/lib/ollamaFim";
 import { validateOllamaBaseUrl } from "@/lib/ssrfGuard";
 import { parseInlineToolCalls } from "@/lib/tools";
 import type {
@@ -9,7 +9,7 @@ import type {
   ModelInfo,
 } from "./types";
 
-export { parseInlineToolCalls };
+export { formatFimFileHeader, parseInlineToolCalls };
 
 async function resolveOllamaBaseUrl(override?: string): Promise<string> {
   return await validateOllamaBaseUrl(override);
@@ -47,37 +47,6 @@ function supportsFimHeuristic(name: string): boolean {
     lower.includes("deepseek-coder") ||
     lower.includes("codegemma")
   );
-}
-
-export function formatFimFileHeader(
-  language?: string,
-  filePath?: string
-): string {
-  if (!filePath && !language) return "";
-  const label = [filePath, language ? `(${language})` : ""]
-    .filter(Boolean)
-    .join(" ");
-  const lang = (language ?? "").toLowerCase();
-
-  if (
-    lang === "python" ||
-    lang === "shell" ||
-    lang === "yaml" ||
-    lang === "ini" ||
-    lang === "dockerfile"
-  ) {
-    return `# File: ${label}\n`;
-  }
-  if (lang === "html" || lang === "xml" || lang === "markdown") {
-    return `<!-- File: ${label} -->\n`;
-  }
-  if (lang === "css" || lang === "scss") {
-    return `/* File: ${label} */\n`;
-  }
-  if (lang === "sql") {
-    return `-- File: ${label}\n`;
-  }
-  return `// File: ${label}\n`;
 }
 
 export class OllamaProvider implements LLMProvider {
@@ -246,82 +215,17 @@ export class OllamaProvider implements LLMProvider {
 
   async completeFim(options: FimRequestOptions): Promise<string> {
     const baseUrl = await resolveOllamaBaseUrl(options.ollamaUrl);
-    const contextHeader = formatFimFileHeader(
-      options.language,
-      options.filePath
-    );
-    const extraContext = options.context ? `${options.context}\n` : "";
-    const promptWithContext = `${contextHeader}${extraContext}${options.prefix}`;
-
-    try {
-      const res = await fetch(`${baseUrl}/api/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: options.model,
-          prompt: promptWithContext,
-          suffix: options.suffix,
-          stream: false,
-          options: {
-            temperature: options.temperature ?? 0.1,
-            num_predict: options.maxTokens ?? 96,
-            stop: ["\n\n\n", "```", "<|endoftext|>", "<|file_sep|>"],
-          },
-        }),
-        signal: options.signal,
-      });
-
-      if (res.ok) {
-        const data = (await res.json()) as { response?: string };
-        const cleaned = sanitizeInlineCompletion(
-          data.response ?? "",
-          options.prefix,
-          options.suffix
-        );
-        if (cleaned) return cleaned;
-      }
-    } catch (err) {
-      if (options.signal?.aborted) throw err;
-    }
-
-    // Fallback to /api/chat for Ollama models without native FIM suffix support
-    const chatRes = await fetch(`${baseUrl}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: options.model,
-        stream: false,
-        options: {
-          temperature: options.temperature ?? 0.1,
-          num_predict: options.maxTokens ?? 80,
-          stop: ["\n\n\n", "```"],
-        },
-        messages: [
-          {
-            role: "system",
-            content: `You are an inline code autocomplete engine for ${options.language ?? "code"} (${options.filePath ?? "editor"}). Predict ONLY the exact code to insert at <CURSOR>. Never wrap in markdown fences or explain.`,
-          },
-          {
-            role: "user",
-            content: `${extraContext}${options.prefix}<CURSOR>${options.suffix}`,
-          },
-        ],
-      }),
+    return await streamOllamaFim({
+      origin: baseUrl,
+      model: options.model,
+      prefix: options.prefix,
+      suffix: options.suffix,
+      language: options.language,
+      filePath: options.filePath,
+      context: options.context,
+      temperature: options.temperature,
+      maxTokens: options.maxTokens,
       signal: options.signal,
     });
-
-    if (!chatRes.ok) {
-      const errText = await chatRes.text().catch(() => chatRes.statusText);
-      throw new Error(`Ollama completion error (${chatRes.status}): ${errText}`);
-    }
-
-    const chatData = (await chatRes.json()) as {
-      message?: { content?: string };
-    };
-    return sanitizeInlineCompletion(
-      chatData.message?.content ?? "",
-      options.prefix,
-      options.suffix
-    );
   }
 }

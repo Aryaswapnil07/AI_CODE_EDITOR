@@ -213,24 +213,53 @@ export function sanitizeInlineCompletion(
   if (!raw) return "";
 
   let cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .replace(/<think>[\s\S]*$/g, "")
     .replace(/<\|fim_(?:prefix|middle|suffix)\|>/g, "")
     .replace(/<\|(?:endoftext|file_sep|cursor)\|>/g, "")
+    .replace(/<｜fim▁(?:begin|hole|end)｜>/g, "")
+    .replace(/<(?:PRE|MID|SUF|EOT)>/g, "")
     .replace(/^```[^\n]*\r?\n/, "")
     .replace(/\r?\n```$/, "");
 
-  // Strip prefix echo if the model repeated the end of the current line
+  // Strip prefix echo if the model repeated the current line or active identifier
   const currentLinePrefix = prefix.split("\n").pop() ?? "";
+  const trimmedLinePrefix = currentLinePrefix.trimStart();
+  const partialToken = currentLinePrefix.match(/([a-zA-Z_$][\w.$]*)$/)?.[1] ?? "";
   if (
     currentLinePrefix.length >= 3 &&
     cleaned.startsWith(currentLinePrefix)
   ) {
     cleaned = cleaned.slice(currentLinePrefix.length);
+  } else if (
+    trimmedLinePrefix.length >= 3 &&
+    cleaned.startsWith(trimmedLinePrefix)
+  ) {
+    cleaned = cleaned.slice(trimmedLinePrefix.length);
+  } else if (
+    partialToken.length >= 2 &&
+    cleaned.startsWith(partialToken)
+  ) {
+    cleaned = cleaned.slice(partialToken.length);
   }
 
-  // Trim trailing overlap with the start of suffix
+  // Trim trailing overlap with the start of suffix without breaking balanced delimiters
   const nextLineSuffix = (suffix.split("\n")[0] ?? "").trim();
-  if (nextLineSuffix.length >= 1 && cleaned.endsWith(nextLineSuffix)) {
+  if (
+    (nextLineSuffix.length >= 2 || nextLineSuffix === ";") &&
+    cleaned.endsWith(nextLineSuffix)
+  ) {
     cleaned = cleaned.slice(0, cleaned.length - nextLineSuffix.length);
+  } else if (
+    (nextLineSuffix === ")" || nextLineSuffix === "]" || nextLineSuffix === "}") &&
+    cleaned.endsWith(nextLineSuffix)
+  ) {
+    const opener = nextLineSuffix === ")" ? "(" : nextLineSuffix === "]" ? "[" : "{";
+    const openCount = (cleaned.match(new RegExp(`\\${opener}`, "g")) ?? []).length;
+    const closeCount = (cleaned.match(new RegExp(`\\${nextLineSuffix}`, "g")) ?? []).length;
+    if (closeCount > openCount) {
+      cleaned = cleaned.slice(0, cleaned.length - 1);
+    }
   }
 
   if (!cleaned.trim()) return "";

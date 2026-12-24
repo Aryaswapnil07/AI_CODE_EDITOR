@@ -212,7 +212,9 @@ export const ChatPanel = React.memo(function ChatPanel({
         providerModels.length > 0 &&
         !providerModels.some((m) => m.id === settings.model)
       ) {
-        updateSettings({ model: providerModels[0].id });
+        const preferred =
+          providerModels.find((m) => m.supportsFim) ?? providerModels[0];
+        updateSettings({ model: preferred.id });
       }
     } catch {
       setOllamaConnected(false);

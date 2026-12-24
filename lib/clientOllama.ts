@@ -1,6 +1,6 @@
 "use client";
 
-import { sanitizeInlineCompletion } from "@/lib/context";
+import { pingOllamaWarmup, streamOllamaFim } from "@/lib/ollamaFim";
 import { parseInlineToolCalls } from "@/lib/tools";
 import type {
   ChatMessage,
@@ -60,33 +60,6 @@ function formatBytesToSize(bytes?: number): string | undefined {
   if (gb >= 1) return `${gb.toFixed(1)} GB`;
   const mb = bytes / (1024 * 1024);
   return `${mb.toFixed(0)} MB`;
-}
-
-function formatFimFileHeader(language?: string, filePath?: string): string {
-  if (!filePath && !language) return "";
-  const label = [filePath, language ? `(${language})` : ""]
-    .filter(Boolean)
-    .join(" ");
-  const lang = (language ?? "").toLowerCase();
-  if (
-    lang === "python" ||
-    lang === "shell" ||
-    lang === "yaml" ||
-    lang === "ini" ||
-    lang === "dockerfile"
-  ) {
-    return `# File: ${label}\n`;
-  }
-  if (lang === "html" || lang === "xml" || lang === "markdown") {
-    return `<!-- File: ${label} -->\n`;
-  }
-  if (lang === "css" || lang === "scss") {
-    return `/* File: ${label} */\n`;
-  }
-  if (lang === "sql") {
-    return `-- File: ${label}\n`;
-  }
-  return `// File: ${label}\n`;
 }
 
 function requireLocalOrigin(ollamaUrl?: string): string {
@@ -283,40 +256,25 @@ export async function browserOllamaCompleteFim(
   options: FimRequestOptions
 ): Promise<string> {
   const origin = requireLocalOrigin(options.ollamaUrl);
-  const contextHeader = formatFimFileHeader(options.language, options.filePath);
-  const extraContext = options.context ? `${options.context}\n` : "";
-  const promptWithContext = `${contextHeader}${extraContext}${options.prefix}`;
+  return await streamOllamaFim({
+    origin,
+    model: options.model,
+    prefix: options.prefix,
+    suffix: options.suffix,
+    language: options.language,
+    filePath: options.filePath,
+    context: options.context,
+    temperature: options.temperature,
+    maxTokens: options.maxTokens,
+    signal: options.signal,
+  });
+}
 
-  try {
-    const res = await fetch(`${origin}/api/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: options.signal,
-      body: JSON.stringify({
-        model: options.model,
-        prompt: promptWithContext,
-        suffix: options.suffix,
-        stream: false,
-        options: {
-          temperature: options.temperature ?? 0.1,
-          num_predict: options.maxTokens ?? 96,
-          stop: ["\n\n\n", "```", "<|endoftext|>", "<|file_sep|>"],
-        },
-      }),
-    });
-
-    if (res.ok) {
-      const data = (await res.json()) as { response?: string };
-      const cleaned = sanitizeInlineCompletion(
-        data.response ?? "",
-        options.prefix,
-        options.suffix
-      );
-      if (cleaned) return cleaned;
-    }
-  } catch (err) {
-    if (options.signal?.aborted) throw err;
-  }
-
-  return "";
+export async function warmBrowserOllamaModel(
+  model: string,
+  ollamaUrl?: string
+): Promise<void> {
+  const origin = resolveLocalLoopbackOrigin(ollamaUrl);
+  if (!origin || !model) return;
+  await pingOllamaWarmup(origin, model);
 }

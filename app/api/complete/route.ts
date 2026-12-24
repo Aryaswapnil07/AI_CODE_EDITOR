@@ -45,7 +45,8 @@ export async function POST(req: Request) {
     const provider = getProvider(parsed.data.provider);
     let completion = "";
     try {
-      const timeoutSignal = AbortSignal.timeout(4500);
+      const timeoutMs = parsed.data.provider === "ollama" ? 6500 : 4500;
+      const timeoutSignal = AbortSignal.timeout(timeoutMs);
       const combinedSignal =
         typeof AbortSignal.any === "function"
           ? AbortSignal.any([req.signal, timeoutSignal])
