@@ -14,10 +14,11 @@ interface DatabaseConfig {
 
 const SERVERLESS_DB_PATH = "/tmp/aethercode.db";
 const BLOB_STATE_KEY = "aethercode/state.db";
-const BLOB_FRESHNESS_WINDOW_MS = 250;
+const BLOB_FRESHNESS_WINDOW_MS = 1500;
 
 const SQLITE_BOOTSTRAP_DDL = `
 PRAGMA journal_mode = DELETE;
+PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS "User" (

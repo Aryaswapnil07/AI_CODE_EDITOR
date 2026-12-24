@@ -3,7 +3,10 @@ import {
   canAccessProject,
   hashPassword,
   projectOwnershipWhere,
+  scopedProjectListWhere,
+  signGuestProjectIds,
   signSessionToken,
+  verifyGuestProjectIds,
   verifyPassword,
   verifySessionToken,
 } from "@/lib/auth";
@@ -101,5 +104,20 @@ describe("security controls", () => {
     );
     expect(allowedRes.ok).toBe(true);
     expect(runNpmCommand).toHaveBeenCalledWith("npm", ["run", "build"]);
+  });
+
+  it("isolates per-visitor guest workspace quotas with signed cookies", async () => {
+    const token = await signGuestProjectIds(["proj-1", "proj-2"]);
+    expect(await verifyGuestProjectIds(token)).toEqual(["proj-1", "proj-2"]);
+    expect(await verifyGuestProjectIds(`${token}bad`)).toBeNull();
+
+    expect(scopedProjectListWhere(null, ["proj-1"])).toEqual({
+      id: { in: ["proj-1"] },
+      userId: null,
+    });
+    expect(scopedProjectListWhere(null, null)).toEqual({
+      id: { in: [] },
+      userId: null,
+    });
   });
 });

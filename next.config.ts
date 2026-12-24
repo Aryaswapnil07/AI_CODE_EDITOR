@@ -2,11 +2,11 @@ import type { NextConfig } from "next";
 
 const ContentSecurityPolicy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com https://cdn.jsdelivr.net",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com wss://*.webcontainer-api.io wss://*.webcontainer.io https://registry.npmjs.org https://generativelanguage.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:11434 http://127.0.0.1:11434",
+  "connect-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com wss://*.webcontainer-api.io wss://*.webcontainer.io https://registry.npmjs.org https://generativelanguage.googleapis.com https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com https://cdn.jsdelivr.net http://localhost:11434 http://127.0.0.1:11434",
   "frame-src 'self' https://*.webcontainer-api.io https://*.webcontainer.io https://*.staticblitz.com https://stackblitz.com blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",

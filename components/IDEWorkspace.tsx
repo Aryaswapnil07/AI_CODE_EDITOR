@@ -41,6 +41,12 @@ import {
   stopActiveProcess,
   writeWebContainerFile,
 } from "@/lib/webcontainer";
+import {
+  runCWorkspace,
+  runJavaWorkspace,
+  runJsOrTsFallback,
+  runPythonWorkspace,
+} from "@/lib/browserRunners";
 import { assertSafeProjectPath, normalizeProjectPath } from "@/lib/pathGuard";
 import type { AgentToolEnvironment } from "@/lib/tools";
 import {
@@ -259,10 +265,32 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
       if (dbSaveTimerRef.current) clearTimeout(dbSaveTimerRef.current);
       dbSaveTimerRef.current = setTimeout(() => {
         flushDbSave();
-      }, 1200);
+      }, 1800);
     },
     [flushDbSave]
   );
+
+  // Flush dirty snapshots with keepalive when user hides/leaves tab
+  useEffect(() => {
+    const flushOnHide = () => {
+      if (document.visibilityState !== "hidden") return;
+      const targets = Array.from(dirtyQueueRef.current);
+      if (targets.length === 0) return;
+      const payloadFiles = targets
+        .filter((p) => filesMapRef.current.has(p))
+        .map((p) => ({ path: p, content: filesMapRef.current.get(p)! }));
+      if (payloadFiles.length === 0) return;
+      dirtyQueueRef.current.clear();
+      fetch(`/api/projects/${project.id}/files`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files: payloadFiles }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", flushOnHide);
+    return () => document.removeEventListener("visibilitychange", flushOnHide);
+  }, [project.id]);
 
   const syncMonacoModel = useCallback((path: string, content: string) => {
     const monaco = monacoInstanceRef.current;
@@ -466,8 +494,34 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
   );
 
   const handleRunProject = useCallback(async () => {
+    const allFiles = getAllFiles();
     const support = isWebContainerSupported();
     if (!support.supported) {
+      const hasPkg = allFiles.some((f) => f.path === "package.json");
+      const entry =
+        activeFile ||
+        allFiles.find((f) => /\.(py|java|c|ts|js|mjs)$/.test(f.path))?.path ||
+        "";
+      if (!hasPkg && entry) {
+        const sink = {
+          write: (chunk: string) => terminalRef.current?.write(chunk),
+          onErrorLine: (line: string) =>
+            runDispatch({ type: "pushTerminalError", line }),
+        };
+        editorDispatch({ type: "setBottomTab", tab: "terminal" });
+        runDispatch({ type: "clearTerminalErrors" });
+        sink.write(`\r\n\x1b[36m$ run ${entry}\x1b[0m\r\n`);
+        const exitCode = entry.endsWith(".py")
+          ? await runPythonWorkspace(entry, allFiles, sink)
+          : entry.endsWith(".java")
+            ? await runJavaWorkspace(entry, allFiles, sink)
+            : entry.endsWith(".c")
+              ? await runCWorkspace(entry, allFiles, sink)
+              : runJsOrTsFallback(entry, allFiles, sink);
+        runDispatch({ type: "setStatus", status: exitCode === 0 ? "stopped" : "error" });
+        return;
+      }
+
       runDispatch({
         type: "setStatus",
         status: "unsupported",

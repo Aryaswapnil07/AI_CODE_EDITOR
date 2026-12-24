@@ -693,6 +693,20 @@ export const ChatPanel = React.memo(function ChatPanel({
                 >
                   Retry
                 </button>
+                {geminiConfigured && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSettings({
+                        provider: "gemini",
+                        model: "gemini-2.5-flash",
+                      })
+                    }
+                    className="rounded border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:border-[var(--accent-orange)]/60"
+                  >
+                    Use Gemini
+                  </button>
+                )}
                 {isWebGpuAvailable() && (
                   <button
                     type="button"

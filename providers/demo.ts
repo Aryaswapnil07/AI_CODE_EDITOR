@@ -1,3 +1,4 @@
+import { completeLocalFim } from "@/lib/localFim";
 import type {
   ChatMessage,
   ChatRequestOptions,
@@ -495,119 +496,11 @@ export class DemoProvider implements LLMProvider {
   }
 
   async completeFim(options: FimRequestOptions): Promise<string> {
-    const lang = (
-      options.language ||
-      options.filePath?.split(".").pop() ||
-      ""
-    ).toLowerCase();
-    const linePrefix = options.prefix.split("\n").pop() ?? "";
-    const trimmed = linePrefix.trimEnd();
-
-    if (!options.prefix.trim()) {
-      if (lang === "python" || lang === "py") {
-        return `def main() -> None:\n    print("Hello from Python")\n\n\nif __name__ == "__main__":\n    main()`;
-      }
-      if (lang === "java") {
-        return `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java");\n    }\n}`;
-      }
-      if (lang === "c" || lang === "h") {
-        return `#include <stdio.h>\n\nint main(void) {\n    printf("Hello from C\\n");\n    return 0;\n}`;
-      }
-      if (lang === "cpp" || lang === "cc" || lang === "hpp") {
-        return `#include <iostream>\n\nint main() {\n    std::cout << "Hello from C++" << std::endl;\n    return 0;\n}`;
-      }
-      if (lang === "javascript" || lang === "js" || lang === "mjs") {
-        return `function main() {\n  console.log("Hello from JavaScript");\n}\n\nmain();`;
-      }
-      if (lang === "typescript" || lang === "ts") {
-        return `function main(): void {\n  console.log("Hello from TypeScript");\n}\n\nmain();`;
-      }
-      if (lang === "html") {
-        return `<!doctype html>\n<html lang="en">\n  <body>\n    <h1>Hello World</h1>\n  </body>\n</html>`;
-      }
-    }
-
-    if (lang === "python" || lang === "py") {
-      if (trimmed.startsWith("def ")) return trimmed.includes("(") ? ":\n    pass" : "(value):\n    return value";
-      if (trimmed.startsWith("class ")) return ":\n    def __init__(self) -> None:\n        pass";
-      if (trimmed.endsWith("print(")) return `f"Result: {value}")`;
-      if (trimmed.startsWith("for ")) return " in items:\n    print(item)";
-      if (trimmed.startsWith("while ")) return ":\n    break";
-      if (trimmed.startsWith("if __name__")) return ` == "__main__":\n    main()`;
-      if (trimmed.startsWith("if ")) return ":\n    pass";
-      if (trimmed.startsWith("with open(")) return `"data.txt", "r", encoding="utf-8") as f:\n    content = f.read()`;
-      if (trimmed === "try:") return "\n    pass\nexcept Exception as exc:\n    print(exc)";
-      if (trimmed === "return") return " None";
-      if (trimmed.startsWith("import ")) return "json";
-      if (trimmed.startsWith("from ")) return "typing import Any";
-    }
-
-    if (lang === "java") {
-      if (trimmed.endsWith("System.out.println(")) return `"Ready");`;
-      if (trimmed.endsWith("System.out.print(")) return `"Value: ");`;
-      if (trimmed.startsWith("public static void main")) return "(String[] args) {\n        \n    }";
-      if (trimmed.startsWith("public static")) return " void run() {\n        \n    }";
-      if (trimmed.startsWith("public class ")) return " {\n    public static void main(String[] args) {\n        \n    }\n}";
-      if (trimmed.startsWith("for (")) return "int i = 0; i < items.size(); i++) {\n            \n        }";
-      if (trimmed.startsWith("if (")) return "condition) {\n            \n        }";
-      if (trimmed === "try {") return "\n            \n        } catch (Exception e) {\n            e.printStackTrace();\n        }";
-      if (trimmed.startsWith("import java.")) return "util.List;";
-    }
-
-    if (lang === "c" || lang === "cpp" || lang === "cc" || lang === "h" || lang === "hpp") {
-      if (trimmed === "#include") return " <stdio.h>";
-      if (trimmed.startsWith("#include <")) return "stdio.h>";
-      if (trimmed.endsWith("printf(")) return `"%d\\n", count);`;
-      if (trimmed.endsWith("scanf(")) return `"%d", &value);`;
-      if (trimmed.endsWith("std::cout <<")) return ` "Ready" << std::endl;`;
-      if (trimmed.startsWith("int main(")) return "void) {\n    \n    return 0;\n}";
-      if (trimmed.startsWith("for (")) return "int i = 0; i < n; i++) {\n        \n    }";
-      if (trimmed.startsWith("while (")) return "i < n) {\n        i++;\n    }";
-      if (trimmed.startsWith("if (")) return "ptr == NULL) {\n        return 1;\n    }";
-      if (trimmed.startsWith("typedef struct")) return " {\n    int value;\n} Node;";
-      if (trimmed === "return") return " 0;";
-    }
-
-    if (lang === "css" || lang === "scss") {
-      if (trimmed.endsWith("display:")) return " flex;";
-      if (trimmed.endsWith("justify-content:")) return " center;";
-      if (trimmed.endsWith("align-items:")) return " center;";
-      if (trimmed.endsWith("border-radius:")) return " 0.5rem;";
-      if (trimmed.startsWith("@media")) return " (min-width: 768px) {\n  \n}";
-    }
-
-    if (lang === "html" || lang === "xml") {
-      if (trimmed.endsWith("<button")) return ` type="button">Click</button>`;
-      if (trimmed.endsWith("<div")) return ` class="container"></div>`;
-      if (trimmed.endsWith("<input")) return ` type="text" placeholder="Enter value" />`;
-    }
-
-    if (lang === "sql") {
-      if (trimmed.toUpperCase().startsWith("SELECT")) return " * FROM users WHERE id = 1;";
-      if (trimmed.toUpperCase().startsWith("CREATE TABLE")) return " items (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL\n);";
-    }
-
-    if (/useState\s*\($/.test(trimmed)) return `false)`;
-    if (/const\s+\[\w+,\s*set\w+\]\s*=\s*$/.test(trimmed)) {
-      return `useState("")`;
-    }
-    if (/useEffect\s*\(\s*$/.test(trimmed)) {
-      return `() => {\n    \n  }, [])`;
-    }
-    if (/console\.log\s*\($/.test(trimmed)) return `"debug:", value)`;
-    if (/onClick=\{?$/.test(trimmed)) {
-      return trimmed.endsWith("{") ? `() => {}}` : `{() => {}}`;
-    }
-    if (/className="?$/.test(trimmed)) {
-      return trimmed.endsWith('"') ? `card"` : `"card"`;
-    }
-    if (trimmed.endsWith("=>")) return " {\n    \n  }";
-    if (trimmed.endsWith("const")) return " item = ";
-    if (trimmed.endsWith("function")) return " handleAction() {\n  \n}";
-    if (trimmed.endsWith("async function")) return " runTask() {\n  \n}";
-    if (trimmed.endsWith("return (")) return "\n    <section className=\"card\">\n      \n    </section>\n  ";
-    if (trimmed.endsWith("import")) return ` { useState } from "react";`;
-    if (trimmed.endsWith("fetch(")) return `"/api/health")`;
-    return "";
+    return completeLocalFim({
+      prefix: options.prefix,
+      suffix: options.suffix,
+      language: options.language,
+      filePath: options.filePath,
+    });
   }
 }

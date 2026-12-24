@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sanitizeInlineCompletion } from "@/lib/context";
+import { completeLocalFim } from "@/lib/localFim";
 import { buildInstantPreviewHtml } from "@/lib/previewFallback";
 import { DemoProvider } from "@/providers/demo";
 import { formatFimFileHeader, parseInlineToolCalls } from "@/providers/ollama";
@@ -177,5 +178,21 @@ describe("providers and preview fallback", () => {
     });
     expect(qStep2.message.tool_calls).toBeUndefined();
     expect(qStep2.message.content).toContain("main.py");
+  });
+
+  it("provides continuous partial-word and symbol-aware inline completions", () => {
+    expect(
+      completeLocalFim({
+        language: "python",
+        prefix: "def calculate_total(items):\n    return calc",
+      })
+    ).toBe("ulate_total");
+
+    expect(
+      completeLocalFim({
+        language: "java",
+        prefix: "System.out.",
+      })
+    ).toContain("println");
   });
 });

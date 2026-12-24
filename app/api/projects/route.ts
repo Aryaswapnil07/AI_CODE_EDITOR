@@ -1,7 +1,15 @@
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { z } from "zod";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
-import { getSessionUser, projectOwnershipWhere } from "@/lib/auth";
+import {
+  buildGuestCookieOptions,
+  getGuestProjectIds,
+  getSessionUser,
+  GUEST_COOKIE_NAME,
+  scopedProjectListWhere,
+  signGuestProjectIds,
+} from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { getTemplateById, isSupportedTemplateId } from "@/lib/templates";
@@ -20,10 +28,13 @@ const createProjectSchema = z.object({
 
 export async function GET() {
   await connection();
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
 
   const projects = await db.project.findMany({
-    where: projectOwnershipWhere(user),
+    where: scopedProjectListWhere(user, guestIds),
     orderBy: { updatedAt: "desc" },
     include: {
       _count: {
@@ -32,11 +43,17 @@ export async function GET() {
     },
   });
 
-  return Response.json({ projects });
+  return Response.json(
+    { projects },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function POST(req: Request) {
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
   const rl = checkRateLimit(
     req,
     { bucket: "projects-write", limit: 20, windowMs: 60_000 },
@@ -47,11 +64,35 @@ export async function POST(req: Request) {
   }
 
   try {
+    let activeGuestIds: string[] = [];
+
     if (!user) {
-      const guestProjectCount = await db.project.count({
-        where: { userId: null },
-      });
-      if (guestProjectCount >= MAX_GUEST_PROJECTS) {
+      if (guestIds && guestIds.length > 0) {
+        const existingGuest = await db.project.findMany({
+          where: { id: { in: guestIds }, userId: null },
+          select: { id: true },
+        });
+        activeGuestIds = existingGuest.map((p) => p.id);
+      } else if (guestIds === null) {
+        const ipCap = checkRateLimit(req, {
+          bucket: "guest-create-ip",
+          limit: MAX_GUEST_PROJECTS,
+          windowMs: 60 * 60 * 1000,
+        });
+        if (!ipCap.allowed) {
+          return Response.json(
+            {
+              error:
+                "Guest limit reached: you can create up to 2 IDE workspaces without signing in. Login or register for more IDEs.",
+              code: "GUEST_LIMIT_REACHED",
+              limit: MAX_GUEST_PROJECTS,
+            },
+            { status: 403, headers: { "Cache-Control": "no-store" } }
+          );
+        }
+      }
+
+      if (activeGuestIds.length >= MAX_GUEST_PROJECTS) {
         return Response.json(
           {
             error:
@@ -59,10 +100,11 @@ export async function POST(req: Request) {
             code: "GUEST_LIMIT_REACHED",
             limit: MAX_GUEST_PROJECTS,
           },
-          { status: 403 }
+          { status: 403, headers: { "Cache-Control": "no-store" } }
         );
       }
     }
+
     const bodyResult = await readBoundedJson(req, 16 * 1024);
     if (!bodyResult.ok) return bodyResult.response;
 
@@ -101,7 +143,23 @@ export async function POST(req: Request) {
       },
     });
 
-    return Response.json({ project }, { status: 201 });
+    if (!user) {
+      const cookieStore = await cookies();
+      const nextToken = await signGuestProjectIds([
+        ...activeGuestIds,
+        project.id,
+      ]);
+      cookieStore.set(
+        GUEST_COOKIE_NAME,
+        nextToken,
+        buildGuestCookieOptions(req)
+      );
+    }
+
+    return Response.json(
+      { project },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     return safeApiError(err, "Failed to create project.", 500);
   }

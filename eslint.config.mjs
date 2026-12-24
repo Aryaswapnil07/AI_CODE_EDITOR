@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     ".devin/**",
     "playwright-report/**",
     "test-results/**",
+    "newportfolio meuesem/**",
+    "portfolio-nextjs/**",
   ]),
 ]);
 

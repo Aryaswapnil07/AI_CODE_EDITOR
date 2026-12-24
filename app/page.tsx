@@ -2,15 +2,22 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Loader2 } from "lucide-react";
 import { DashboardClient } from "@/components/DashboardClient";
-import { getSessionUser, projectOwnershipWhere } from "@/lib/auth";
+import {
+  getGuestProjectIds,
+  getSessionUser,
+  scopedProjectListWhere,
+} from "@/lib/auth";
 import { db } from "@/lib/db";
 
 async function DashboardDataLoader() {
   await connection();
-  const user = await getSessionUser();
+  const [user, guestIds] = await Promise.all([
+    getSessionUser(),
+    getGuestProjectIds(),
+  ]);
 
   const projects = await db.project.findMany({
-    where: projectOwnershipWhere(user),
+    where: scopedProjectListWhere(user, guestIds),
     orderBy: { updatedAt: "desc" },
     include: {
       _count: {

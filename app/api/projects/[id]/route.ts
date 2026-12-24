@@ -1,7 +1,15 @@
+import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { z } from "zod";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
-import { getSessionUser, projectOwnershipWhere } from "@/lib/auth";
+import {
+  buildGuestCookieOptions,
+  getGuestProjectIds,
+  getSessionUser,
+  GUEST_COOKIE_NAME,
+  projectOwnershipWhere,
+  signGuestProjectIds,
+} from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 
@@ -103,6 +111,20 @@ export async function DELETE(
     }
 
     await db.project.delete({ where: { id: existing.id } });
+    if (!user) {
+      const guestIds = await getGuestProjectIds();
+      if (guestIds && guestIds.includes(existing.id)) {
+        const cookieStore = await cookies();
+        const nextToken = await signGuestProjectIds(
+          guestIds.filter((gid) => gid !== existing.id)
+        );
+        cookieStore.set(
+          GUEST_COOKIE_NAME,
+          nextToken,
+          buildGuestCookieOptions(req)
+        );
+      }
+    }
     return Response.json({ deleted: true, id });
   } catch (err) {
     return safeApiError(err, "Failed to delete project.", 500);

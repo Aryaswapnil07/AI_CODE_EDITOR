@@ -163,6 +163,12 @@ export class GeminiProvider implements LLMProvider {
       model
     )}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
 
+    const timeoutSignal = AbortSignal.timeout(45_000);
+    const signal =
+      options.signal && typeof AbortSignal.any === "function"
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : (options.signal ?? timeoutSignal);
+
     const upstream = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -174,7 +180,7 @@ export class GeminiProvider implements LLMProvider {
           temperature: options.temperature ?? 0.2,
         },
       }),
-      signal: options.signal,
+      signal,
     });
 
     if (!upstream.ok || !upstream.body) {

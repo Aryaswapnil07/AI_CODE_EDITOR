@@ -43,10 +43,36 @@ export async function POST(req: Request) {
     }
 
     const provider = getProvider(parsed.data.provider);
-    const completion = await provider.completeFim({
-      ...parsed.data,
-      signal: req.signal,
-    });
+    let completion = "";
+    try {
+      const timeoutSignal = AbortSignal.timeout(4500);
+      const combinedSignal =
+        typeof AbortSignal.any === "function"
+          ? AbortSignal.any([req.signal, timeoutSignal])
+          : req.signal;
+
+      completion = await provider.completeFim({
+        ...parsed.data,
+        signal: combinedSignal,
+      });
+    } catch (providerErr) {
+      if (req.signal.aborted) {
+        return Response.json({ completion: "" }, { status: 499 });
+      }
+      if (providerErr instanceof SsrfGuardError) {
+        return Response.json(
+          { completion: "", error: providerErr.message },
+          { status: 400 }
+        );
+      }
+      // Graceful fallback to deterministic multi-language FIM on upstream timeout/unavailability
+      completion = "";
+    }
+
+    if (!completion && parsed.data.provider !== "demo") {
+      const fallbackProvider = getProvider("demo");
+      completion = await fallbackProvider.completeFim(parsed.data);
+    }
 
     return Response.json({ completion });
   } catch (err) {

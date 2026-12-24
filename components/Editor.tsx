@@ -27,6 +27,7 @@ import {
   browserWebLlmCompleteFim,
 } from "@/lib/browserWebLlm";
 import { detectLanguage } from "@/lib/fileTree";
+import { completeLocalFim } from "@/lib/localFim";
 import { parseCodeBlocks } from "@/lib/parseCode";
 import {
   useEditor,
@@ -87,6 +88,11 @@ export const Editor = React.memo(function Editor({
   const fimAbortRef = useRef<AbortController | null>(null);
   const fimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fimCacheRef = useRef<Map<string, string>>(new Map());
+  const lastSuggestionRef = useRef<{
+    file: string;
+    basePrefix: string;
+    suggestion: string;
+  } | null>(null);
   const selectionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inlineProviderDisposableRef = useRef<MonacoNS.IDisposable | null>(null);
 
@@ -274,9 +280,44 @@ export const Editor = React.memo(function Editor({
 
             const currentFile = activeFileRef.current ?? model.uri.path;
             const activeLang = model.getLanguageId() || detectLanguage(currentFile);
+
+            // 0ms forward-continuation match while typing steadily
+            const prevSug = lastSuggestionRef.current;
+            if (
+              prevSug &&
+              prevSug.file === currentFile &&
+              prefix.startsWith(prevSug.basePrefix) &&
+              prefix.length > prevSug.basePrefix.length
+            ) {
+              const typedDelta = prefix.slice(prevSug.basePrefix.length);
+              if (
+                prevSug.suggestion.startsWith(typedDelta) &&
+                prevSug.suggestion.length > typedDelta.length
+              ) {
+                return {
+                  items: [
+                    {
+                      insertText: prevSug.suggestion.slice(typedDelta.length),
+                      range: new monaco.Range(
+                        position.lineNumber,
+                        position.column,
+                        position.lineNumber,
+                        position.column
+                      ),
+                    },
+                  ],
+                };
+              }
+            }
+
             const cacheKey = `${currentSettings.provider}:${currentSettings.model}:${activeLang}:${currentFile}:${prefix.slice(-220)}`;
             const cached = fimCacheRef.current.get(cacheKey);
             if (cached) {
+              lastSuggestionRef.current = {
+                file: currentFile,
+                basePrefix: prefix,
+                suggestion: cached,
+              };
               return {
                 items: [
                   {
@@ -303,13 +344,27 @@ export const Editor = React.memo(function Editor({
                 }
                 const controller = new AbortController();
                 fimAbortRef.current = controller;
-                token.onCancellationRequested(() => controller.abort());
+                const reqTimeout = setTimeout(() => controller.abort(), 4000);
+                token.onCancellationRequested(() => {
+                  clearTimeout(reqTimeout);
+                  controller.abort();
+                });
                 setSuggestStatus("fetching");
                 setSuggestError(null);
 
+                const localFallback = () =>
+                  completeLocalFim({
+                    prefix,
+                    suffix,
+                    language: activeLang,
+                    filePath: currentFile,
+                  });
+
                 try {
+                  let text = "";
+
                   if (currentSettings.provider === "webllm") {
-                    const webLlmCompletion = await browserWebLlmCompleteFim({
+                    text = await browserWebLlmCompleteFim({
                       model: currentSettings.model,
                       prefix,
                       suffix,
@@ -318,16 +373,11 @@ export const Editor = React.memo(function Editor({
                       temperature: 0.1,
                       maxTokens: 72,
                     });
-                    setSuggestStatus("idle");
-                    resolve(webLlmCompletion);
-                    return;
-                  }
-
-                  if (
+                  } else if (
                     currentSettings.provider === "ollama" &&
                     shouldUseBrowserDirectOllama(currentSettings.ollamaUrl)
                   ) {
-                    const directCompletion = await browserOllamaCompleteFim({
+                    text = await browserOllamaCompleteFim({
                       model: currentSettings.model,
                       prefix,
                       suffix,
@@ -338,49 +388,48 @@ export const Editor = React.memo(function Editor({
                       ollamaUrl: currentSettings.ollamaUrl,
                       signal: controller.signal,
                     });
-                    setSuggestStatus("idle");
-                    resolve(directCompletion);
-                    return;
+                  } else if (currentSettings.provider === "demo") {
+                    text = localFallback();
+                  } else {
+                    const res = await fetch("/api/complete", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      signal: controller.signal,
+                      body: JSON.stringify({
+                        provider: currentSettings.provider,
+                        model: currentSettings.model,
+                        prefix,
+                        suffix,
+                        filePath: currentFile,
+                        language: activeLang,
+                        temperature: 0.1,
+                        maxTokens: 72,
+                        ollamaUrl: currentSettings.ollamaUrl,
+                        geminiApiKey: currentSettings.geminiApiKey || undefined,
+                      }),
+                    });
+                    if (res.ok) {
+                      const data = (await res.json()) as { completion?: string };
+                      text = data.completion ?? "";
+                    }
                   }
 
-                  const res = await fetch("/api/complete", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    signal: controller.signal,
-                    body: JSON.stringify({
-                      provider: currentSettings.provider,
-                      model: currentSettings.model,
-                      prefix,
-                      suffix,
-                      filePath: currentFile,
-                      language: activeLang,
-                      temperature: 0.1,
-                      maxTokens: 72,
-                      ollamaUrl: currentSettings.ollamaUrl,
-                      geminiApiKey: currentSettings.geminiApiKey || undefined,
-                    }),
-                  });
-                  if (!res.ok) {
-                    const errBody = (await res.json().catch(() => ({}))) as {
-                      error?: string;
-                    };
-                    setSuggestStatus("error");
-                    setSuggestError(
-                      errBody.error ?? `Suggest failed (${res.status})`
-                    );
-                    resolve("");
-                    return;
+                  clearTimeout(reqTimeout);
+                  if (!text && !token.isCancellationRequested) {
+                    text = localFallback();
                   }
-                  const data = (await res.json()) as { completion?: string };
                   setSuggestStatus("idle");
-                  resolve(data.completion ?? "");
+                  resolve(text);
                 } catch {
-                  if (!controller.signal.aborted) {
-                    setSuggestStatus("error");
+                  clearTimeout(reqTimeout);
+                  if (!token.isCancellationRequested) {
+                    setSuggestStatus("idle");
+                    resolve(localFallback());
+                  } else {
+                    resolve("");
                   }
-                  resolve("");
                 }
-              }, 320);
+              }, 180);
 
               fimTimerRef.current = timer;
               token.onCancellationRequested(() => {
@@ -393,11 +442,16 @@ export const Editor = React.memo(function Editor({
               return { items: [] };
             }
 
-            if (fimCacheRef.current.size > 100) {
+            if (fimCacheRef.current.size > 200) {
               const firstKey = fimCacheRef.current.keys().next().value;
               if (firstKey) fimCacheRef.current.delete(firstKey);
             }
             fimCacheRef.current.set(cacheKey, completion);
+            lastSuggestionRef.current = {
+              file: currentFile,
+              basePrefix: prefix,
+              suggestion: completion,
+            };
 
             return {
               items: [
@@ -751,9 +805,11 @@ export const Editor = React.memo(function Editor({
               automaticLayout: true,
               tabSize: 2,
               wordWrap: "on",
+              quickSuggestions: { other: true, comments: true, strings: true },
+              suggestOnTriggerCharacters: true,
               inlineSuggest: {
                 enabled: settings.autocompleteEnabled,
-                mode: "subwordSmart",
+                mode: "prefix",
                 showToolbar: "onHover",
                 syntaxHighlightingEnabled: true,
                 minShowDelay: 0,

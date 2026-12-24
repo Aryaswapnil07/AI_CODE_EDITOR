@@ -2,6 +2,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { cookies } from "next/headers";
 
 export const SESSION_COOKIE_NAME = "aethercode_session";
+export const GUEST_COOKIE_NAME = "aethercode_guest";
 
 export interface SessionUser {
   id: string;
@@ -168,4 +169,94 @@ export function projectOwnershipWhere(sessionUser: SessionUser | null) {
   return sessionUser
     ? { OR: [{ userId: sessionUser.id }, { userId: null }] }
     : { userId: null };
+}
+
+interface GuestCookiePayload {
+  ids: string[];
+  exp: number;
+}
+
+export async function signGuestProjectIds(ids: string[]): Promise<string> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean))).slice(-10);
+  const payload: GuestCookiePayload = {
+    ids: uniqueIds,
+    exp: Date.now() + 1000 * 60 * 60 * 24 * 30,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString(
+    "base64url"
+  );
+  return `${encoded}.${signSegment(encoded)}`;
+}
+
+export async function verifyGuestProjectIds(
+  token: string
+): Promise<string[] | null> {
+  try {
+    const [encoded, sig] = token.split(".");
+    if (!encoded || !sig) return null;
+
+    const expectedSig = signSegment(encoded);
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (
+      sigBuf.length !== expectedBuf.length ||
+      !timingSafeEqual(sigBuf, expectedBuf)
+    ) {
+      return null;
+    }
+
+    const payload = JSON.parse(
+      Buffer.from(encoded, "base64url").toString("utf-8")
+    ) as Partial<GuestCookiePayload>;
+    if (!Array.isArray(payload.ids) || typeof payload.exp !== "number") {
+      return null;
+    }
+    if (payload.exp < Date.now()) return null;
+    return payload.ids.filter((x): x is string => typeof x === "string");
+  } catch {
+    return null;
+  }
+}
+
+export async function getGuestProjectIds(): Promise<string[] | null> {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(GUEST_COOKIE_NAME)?.value;
+    if (!token) return null;
+    return await verifyGuestProjectIds(token);
+  } catch {
+    return null;
+  }
+}
+
+export function buildGuestCookieOptions(req: Request) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isHttpsRequest(req),
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  };
+}
+
+/**
+ * Per-visitor listing scope so unauthenticated visitors see only their own
+ * guest workspaces rather than sharing other visitors' guest workspaces/quota.
+ */
+export function scopedProjectListWhere(
+  sessionUser: SessionUser | null,
+  guestProjectIds: string[] | null
+) {
+  const safeIds = guestProjectIds ?? [];
+  if (sessionUser) {
+    return safeIds.length > 0
+      ? {
+          OR: [
+            { userId: sessionUser.id },
+            { id: { in: safeIds }, userId: null },
+          ],
+        }
+      : { userId: sessionUser.id };
+  }
+  return { id: { in: safeIds }, userId: null };
 }

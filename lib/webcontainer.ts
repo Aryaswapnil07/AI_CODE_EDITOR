@@ -6,6 +6,12 @@ import {
   type WebContainerProcess,
 } from "@webcontainer/api";
 import {
+  runCWorkspace,
+  runJavaWorkspace,
+  runJsOrTsFallback,
+  runPythonWorkspace,
+} from "./browserRunners";
+import {
   filesToWebContainerTree,
   getAncestorFolders,
   type ProjectFileRecord,
@@ -406,30 +412,69 @@ export async function mountAndRunProject(
         : null;
 
   if (!pkgRun && !directJsEntry) {
-    const entryHint = files.some((f) => f.path.endsWith(".py"))
-      ? { label: "Python", cmd: "python3 main.py" }
-      : files.some((f) => f.path.endsWith(".java"))
-        ? { label: "Java", cmd: "javac Main.java && java Main" }
-        : files.some((f) => f.path.endsWith(".c"))
-          ? {
-              label: "C",
-              cmd: "gcc -Wall -Wextra -std=c11 main.c -o app && ./app",
-            }
-          : null;
+    const active = options?.activeFile ?? "";
+    const isPy = active.endsWith(".py") || files.some((f) => f.path.endsWith(".py"));
+    const isJava = active.endsWith(".java") || files.some((f) => f.path.endsWith(".java"));
+    const isC = active.endsWith(".c") || files.some((f) => f.path.endsWith(".c"));
+    const isTs = active.endsWith(".ts") || files.some((f) => f.path.endsWith(".ts"));
+
+    const runnerSink = {
+      write: (chunk: string) => {
+        sink.write(chunk);
+        appendTerminalBuffer(chunk);
+      },
+      onErrorLine: callbacks.onErrorLine,
+    };
+
+    if (isPy) {
+      const pyFile =
+        (active.endsWith(".py") ? active : null) ??
+        files.find((f) => f.path === "main.py")?.path ??
+        files.find((f) => f.path.endsWith(".py"))!.path;
+      sink.write(`\r\n\x1b[36m$ python3 ${pyFile}\x1b[0m\r\n`);
+      const code = await runPythonWorkspace(pyFile, files, runnerSink);
+      callbacks.onStatus(code === 0 ? "stopped" : "error");
+      return;
+    }
+
+    if (isJava) {
+      const javaFile =
+        (active.endsWith(".java") ? active : null) ??
+        files.find((f) => f.path === "Main.java")?.path ??
+        files.find((f) => f.path.endsWith(".java"))!.path;
+      sink.write(`\r\n\x1b[36m$ javac ${javaFile} && java ${javaFile.replace(/\.java$/, "")}\x1b[0m\r\n`);
+      const code = await runJavaWorkspace(javaFile, files, runnerSink);
+      callbacks.onStatus(code === 0 ? "stopped" : "error");
+      return;
+    }
+
+    if (isC) {
+      const cFile =
+        (active.endsWith(".c") ? active : null) ??
+        files.find((f) => f.path === "main.c")?.path ??
+        files.find((f) => f.path.endsWith(".c"))!.path;
+      sink.write(`\r\n\x1b[36m$ gcc -Wall -Wextra -std=c11 ${cFile} -o app && ./app\x1b[0m\r\n`);
+      const code = await runCWorkspace(cFile, files, runnerSink);
+      callbacks.onStatus(code === 0 ? "stopped" : "error");
+      return;
+    }
+
+    if (isTs) {
+      const tsFile =
+        (active.endsWith(".ts") ? active : null) ??
+        files.find((f) => f.path.endsWith(".ts"))!.path;
+      sink.write(`\r\n\x1b[36m$ tsx ${tsFile}\x1b[0m\r\n`);
+      const code = runJsOrTsFallback(tsFile, files, runnerSink);
+      callbacks.onStatus(code === 0 ? "stopped" : "error");
+      return;
+    }
 
     sink.write(
       `\r\n\x1b[33mWorkspace files synced inside WebContainer.\x1b[0m\r\n`
     );
-    if (entryHint) {
-      sink.write(
-        `\x1b[90mNote: WebContainer runs Node.js/JavaScript in-browser; native ${entryHint.label} compilers are not bundled.\x1b[0m\r\n`
-      );
-      sink.write(`\x1b[36mRun locally:\x1b[0m ${entryHint.cmd}\r\n`);
-    } else {
-      sink.write(
-        `\x1b[90mNo package.json found. Type commands below or add a package.json with a dev script.\x1b[0m\r\n`
-      );
-    }
+    sink.write(
+      `\x1b[90mNo package.json found. Type commands below (python3, javac, gcc, node, npm) or add a package.json.\x1b[0m\r\n`
+    );
     callbacks.onStatus("stopped");
     return;
   }

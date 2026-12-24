@@ -10,13 +10,23 @@ import React, {
 import "@xterm/xterm/css/xterm.css";
 import {
   AlertTriangle,
+  Play,
   RotateCcw,
   Sparkles,
   Terminal as TerminalIcon,
   Trash2,
 } from "lucide-react";
+import {
+  executeCustomLanguageCommand,
+  isCustomLanguageCommand,
+  runCWorkspace,
+  runJavaWorkspace,
+  runJsOrTsFallback,
+  runPythonWorkspace,
+} from "@/lib/browserRunners";
 import type { ProjectFileRecord } from "@/lib/fileTree";
 import {
+  appendTerminalBuffer,
   hasActiveDevProcess,
   startWebContainerShell,
   stopActiveProcess,
@@ -83,10 +93,14 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
     const getAllFilesRef = useRef(getAllFiles);
     getAllFilesRef.current = getAllFiles;
 
-    const { bottomTab } = useEditor();
+    const { activeFile, bottomTab } = useEditor();
+    const activeFileRef = useRef(activeFile);
+    activeFileRef.current = activeFile;
     const editorDispatch = useEditorDispatch();
     const { terminalErrors, crossOriginIsolated } = useRun();
     const runDispatch = useRunDispatch();
+    const runDispatchRef = useRef(runDispatch);
+    runDispatchRef.current = runDispatch;
     const { theme } = useTheme();
     const themeRef = useRef<ThemeMode>(theme);
     themeRef.current = theme;
@@ -104,10 +118,11 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
           ? "jsh"
           : "connecting";
 
-    // Fallback line-editor state used when WebContainer COOP/COEP is inactive
+    // Fallback line-editor & custom command line tracker
     const fallbackLineRef = useRef("");
     const fallbackHistoryRef = useRef<string[]>([]);
     const fallbackHistIdxRef = useRef(-1);
+    const jshLineRef = useRef("");
 
     useImperativeHandle(
       ref,
@@ -142,7 +157,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
         term.write("\r\n\x1b[33maether\x1b[0m $ ");
       };
 
-      const runFallbackCommand = (
+      const runFallbackCommand = async (
         term: import("@xterm/xterm").Terminal,
         rawCmd: string
       ) => {
@@ -154,10 +169,27 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
         const [cmd, ...rest] = trimmed.split(/\s+/);
         const arg = rest.join(" ");
         const files = getAllFilesRef.current();
+        const sink = {
+          write: (chunk: string) => {
+            term.write(chunk);
+            appendTerminalBuffer(chunk);
+          },
+          onErrorLine: (line: string) =>
+            runDispatchRef.current({ type: "pushTerminalError", line }),
+        };
 
-        if (cmd === "help") {
+        if (isCustomLanguageCommand(trimmed)) {
+          term.writeln("");
+          await executeCustomLanguageCommand(trimmed, files, sink);
+          return;
+        }
+
+        if (cmd === "node") {
+          term.writeln("");
+          runJsOrTsFallback(arg || "main.js", files, sink);
+        } else if (cmd === "help") {
           term.writeln(
-            "\r\nAvailable commands: help, ls, cat <file>, pwd, echo <text>, clear"
+            "\r\nAvailable commands: python3 <file.py>, javac <file.java> && java <Class>, gcc <file.c> && ./app, node <file.js>, tsx <file.ts>, ls, cat <file>, pwd, echo, clear"
           );
           term.writeln(
             "\x1b[90mFull Node.js & npm shell activates automatically when Cross-Origin Isolation is active.\x1b[0m"
@@ -185,7 +217,7 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
           term.writeln(`\r\n${arg}`);
         } else {
           term.writeln(
-            `\r\n${cmd}: interactive command requires WebContainer Cross-Origin Isolation (open over http://localhost with COOP/COEP). Type 'help' for built-in commands.`
+            `\r\n${cmd}: interactive Node/npm commands require Cross-Origin Isolation. Use python3, javac/java, gcc/./app, node, tsx, ls, cat, or type 'help'.`
           );
         }
       };
@@ -225,8 +257,43 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
 
         dataDisposable = term.onData((data) => {
           if (shellRef.current) {
-            if (data === "\x03" && hasActiveDevProcess()) {
-              stopActiveProcess().catch(() => {});
+            if (data === "\r") {
+              const typed = jshLineRef.current.trim();
+              jshLineRef.current = "";
+              if (typed && isCustomLanguageCommand(typed)) {
+                const activeShell = shellRef.current;
+                activeShell.write("\x15");
+                term.writeln("");
+                void executeCustomLanguageCommand(
+                  typed,
+                  getAllFilesRef.current(),
+                  {
+                    write: (chunk) => {
+                      term.write(chunk);
+                      appendTerminalBuffer(chunk);
+                    },
+                    onErrorLine: (line) =>
+                      runDispatchRef.current({ type: "pushTerminalError", line }),
+                  }
+                ).finally(() => {
+                  activeShell.write("\r");
+                });
+                return;
+              }
+              shellRef.current.write(data);
+              return;
+            }
+            if (data === "\x03") {
+              jshLineRef.current = "";
+              if (hasActiveDevProcess()) {
+                stopActiveProcess().catch(() => {});
+              }
+            } else if (data === "\x7f") {
+              jshLineRef.current = jshLineRef.current.slice(0, -1);
+            } else if (data === "\x15") {
+              jshLineRef.current = "";
+            } else if (data >= " " && !data.startsWith("\x1b")) {
+              jshLineRef.current += data;
             }
             shellRef.current.write(data);
             return;
@@ -236,8 +303,9 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
           if (data === "\r") {
             const cmd = fallbackLineRef.current;
             fallbackLineRef.current = "";
-            runFallbackCommand(term, cmd);
-            writeFallbackPrompt(term);
+            void runFallbackCommand(term, cmd).finally(() => {
+              writeFallbackPrompt(term);
+            });
           } else if (data === "\x03") {
             fallbackLineRef.current = "";
             term.write("^C");
@@ -457,6 +525,51 @@ export const Terminal = forwardRef<TerminalHandle, TerminalProps>(
           </div>
 
           <div className="flex items-center gap-1.5">
+            <HintTooltip label="Run active source file in terminal" side="top">
+              <button
+                type="button"
+                onClick={() => {
+                  const term = termRef.current;
+                  if (!term) return;
+                  const files = getAllFilesRef.current();
+                  const cur = activeFileRef.current ?? "";
+                  const sink = {
+                    write: (chunk: string) => {
+                      term.write(chunk);
+                      appendTerminalBuffer(chunk);
+                    },
+                    onErrorLine: (line: string) =>
+                      runDispatchRef.current({ type: "pushTerminalError", line }),
+                  };
+                  const target =
+                    cur ||
+                    files.find((f) => /\.(py|java|c|ts|js|mjs)$/.test(f.path))
+                      ?.path ||
+                    "";
+                  if (!target) return;
+                  editorDispatch({ type: "setBottomTab", tab: "terminal" });
+                  term.writeln(`\r\n\x1b[36m$ run ${target}\x1b[0m`);
+                  const runOp = target.endsWith(".py")
+                    ? runPythonWorkspace(target, files, sink)
+                    : target.endsWith(".java")
+                      ? runJavaWorkspace(target, files, sink)
+                      : target.endsWith(".c")
+                        ? runCWorkspace(target, files, sink)
+                        : Promise.resolve(runJsOrTsFallback(target, files, sink));
+                  void runOp.finally(() => {
+                    if (shellRef.current) {
+                      shellRef.current.write("\r");
+                    } else {
+                      term.write("\r\n\x1b[33maether\x1b[0m $ ");
+                    }
+                  });
+                }}
+                className="flex items-center gap-1 rounded border border-[#FF6B00]/45 bg-[var(--accent-orange-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-orange-ink)] transition-opacity hover:opacity-90"
+              >
+                <Play className="size-3" />
+                Run File
+              </button>
+            </HintTooltip>
             {terminalErrors.length > 0 && (
               <HintTooltip label="Send captured errors to AI Assistant" side="top">
                 <button

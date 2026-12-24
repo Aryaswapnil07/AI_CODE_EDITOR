@@ -33,8 +33,24 @@ export function checkRateLimit(
   const windowStart = now - config.windowMs;
   const key = `${config.bucket}:${getClientIdentifier(req, userId)}`;
 
-  if (buckets.size > MAX_TRACKED_KEYS) {
-    buckets.clear();
+  if (buckets.size >= MAX_TRACKED_KEYS) {
+    // Evict expired buckets first, then oldest keys without clearing active clients
+    for (const [trackedKey, times] of buckets.entries()) {
+      const fresh = times.filter((t) => t > windowStart);
+      if (fresh.length === 0) {
+        buckets.delete(trackedKey);
+      } else {
+        buckets.set(trackedKey, fresh);
+      }
+    }
+    if (buckets.size >= MAX_TRACKED_KEYS) {
+      let toDelete = Math.ceil(MAX_TRACKED_KEYS * 0.2);
+      for (const trackedKey of buckets.keys()) {
+        buckets.delete(trackedKey);
+        toDelete--;
+        if (toDelete <= 0) break;
+      }
+    }
   }
 
   const timestamps = (buckets.get(key) ?? []).filter((t) => t > windowStart);

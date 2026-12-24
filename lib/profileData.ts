@@ -1,5 +1,9 @@
 import { db } from "@/lib/db";
-import type { SessionUser } from "@/lib/auth";
+import {
+  getGuestProjectIds,
+  scopedProjectListWhere,
+  type SessionUser,
+} from "@/lib/auth";
 
 export interface ProfileRecentProject {
   id: string;
@@ -34,8 +38,10 @@ export async function loadProfileSummary(
   sessionUser: SessionUser | null
 ): Promise<ProfileSummaryData> {
   if (!sessionUser) {
+    const guestIds = await getGuestProjectIds();
+    const guestWhere = scopedProjectListWhere(null, guestIds);
     const guestProjects = await db.project.findMany({
-      where: { userId: null },
+      where: guestWhere,
       orderBy: { updatedAt: "desc" },
       take: 5,
       include: {
@@ -43,7 +49,7 @@ export async function loadProfileSummary(
       },
     });
     const guestProjectCount = await db.project.count({
-      where: { userId: null },
+      where: guestWhere,
     });
 
     return {
