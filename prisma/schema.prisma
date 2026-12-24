@@ -8,12 +8,285 @@ datasource db {
 }
 
 model User {
+  id                String             @id @default(cuid())
+  email             String             @unique
+  username          String?            @unique
+  previousUsername  String?
+  name              String?
+  passwordHash      String?
+  emailVerifiedAt   DateTime?
+  role              String             @default("developer")
+  passwordUpdatedAt DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @default(now()) @updatedAt
+  projects          Project[]
+  profile           UserProfile?
+  preferences       UserPreferences?
+  oauthAccounts     OAuthAccount[]
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  passkeys          Passkey[]
+  twoFactor         TwoFactorSetting?
+  recoveryCodes     RecoveryCode[]
+  authTokens        AuthToken[]
+  passwordHistory   PasswordHistory[]
+  loginHistory      LoginHistory[]
+  notifications     Notification[]
+  subscription      Subscription?
+  auditLogs         AuditLog[]
+
+  @@index([previousUsername])
+}
+
+model UserProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  displayName         String?
+  avatarUrl           String?
+  bio                 String   @default("")
+  location            String   @default("")
+  websiteUrl          String   @default("")
+  portfolioUrl        String   @default("")
+  githubUrl           String   @default("")
+  linkedinUrl         String   @default("")
+  otherSocialUrl      String   @default("")
+  developerRole       String   @default("Full-stack developer")
+  experienceLevel     String   @default("Intermediate")
+  languages           String   @default("[]")
+  frameworks          String   @default("[]")
+  technologies        String   @default("[]")
+  skills              String   @default("[]")
+  favouriteLanguage   String   @default("TypeScript")
+  preferredEnv        String   @default("Browser WebContainer")
+  intro               String   @default("")
+  visibility          String   @default("public")
+  showEmail           Boolean  @default(false)
+  showActivity        Boolean  @default(true)
+  showProjects        Boolean  @default(true)
+  onboardingCompleted Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserPreferences {
+  id                      String   @id @default(cuid())
+  userId                  String   @unique
+  theme                   String   @default("dark")
+  fontFamily              String   @default("Geist Mono")
+  fontSize                Int      @default(14)
+  fontWeight              String   @default("400")
+  lineHeight              Int      @default(20)
+  tabSize                 Int      @default(2)
+  wordWrap                Boolean  @default(true)
+  minimap                 Boolean  @default(false)
+  lineNumbers             Boolean  @default(true)
+  bracketPairColorization Boolean  @default(true)
+  autoSave                Boolean  @default(true)
+  formatOnSave            Boolean  @default(false)
+  autoClosingBrackets     Boolean  @default(true)
+  autoClosingQuotes       Boolean  @default(true)
+  intellisense            Boolean  @default(true)
+  defaultWorkspace        String   @default("Personal")
+  defaultLanguage         String   @default("typescript")
+  defaultTemplate         String   @default("react-vite")
+  defaultShell            String   @default("jsh")
+  editorLayout            String   @default("standard")
+  sidebarPosition         String   @default("left")
+  panelPosition           String   @default("bottom")
+  terminalVisible         Boolean  @default(true)
+  previewVisible          Boolean  @default(true)
+  defaultAiProvider       String   @default("ollama")
+  defaultAiModel          String   @default("qwen2.5-coder:3b")
+  aiEnabled               Boolean  @default(true)
+  aiResponseStyle         String   @default("concise")
+  codeExplanation         Boolean  @default(true)
+  autoDebugging           Boolean  @default(true)
+  codeCompletion          Boolean  @default(true)
+  saveChatHistory         Boolean  @default(true)
+  contextAware            Boolean  @default(true)
+  notifySecurityAlerts    Boolean  @default(true)
+  notifyLoginAlerts       Boolean  @default(true)
+  notifyProductUpdates    Boolean  @default(false)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  user                    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  email             String?
+  displayName       String?
+  avatarUrl         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id            String         @id @default(cuid())
+  userId        String
+  tokenHash     String         @unique
+  deviceLabel   String         @default("Unknown device")
+  browser       String         @default("Browser")
+  os            String         @default("Unknown OS")
+  ipHash        String         @default("")
+  userAgent     String         @default("")
+  trustedDevice Boolean        @default(false)
+  expiresAt     DateTime
+  lastActiveAt  DateTime       @default(now())
+  revokedAt     DateTime?
+  createdAt     DateTime       @default(now())
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId, revokedAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  sessionId String
+  familyId  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([familyId])
+}
+
+model Passkey {
   id           String    @id @default(cuid())
-  email        String    @unique
-  name         String?
-  passwordHash String?
+  userId       String
+  credentialId String    @unique
+  publicKey    String
+  algorithm    Int       @default(-7)
+  counter      Int       @default(0)
+  transports   String    @default("[]")
+  deviceName   String    @default("Passkey")
+  backedUp     Boolean   @default(false)
+  lastUsedAt   DateTime?
   createdAt    DateTime  @default(now())
-  projects     Project[]
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TwoFactorSetting {
+  id                  String    @id @default(cuid())
+  userId              String    @unique
+  enabled             Boolean   @default(false)
+  totpSecretEncrypted String?
+  emailOtpEnabled     Boolean   @default(false)
+  verifiedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String?
+  email     String
+  type      String
+  tokenHash String    @unique
+  meta      String    @default("{}")
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, type])
+}
+
+model PasswordHistory {
+  id           String   @id @default(cuid())
+  userId       String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model LoginHistory {
+  id          String   @id @default(cuid())
+  userId      String?
+  email       String
+  method      String   @default("password")
+  success     Boolean
+  reason      String   @default("")
+  deviceLabel String   @default("Unknown device")
+  browser     String   @default("Browser")
+  os          String   @default("Unknown OS")
+  ipHash      String   @default("")
+  suspicious  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String    @default("security")
+  title     String
+  message   String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Subscription {
+  id               String    @id @default(cuid())
+  userId           String    @unique
+  plan             String    @default("free")
+  status           String    @default("active")
+  billingInterval  String    @default("monthly")
+  currentPeriodEnd DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  event     String
+  detail    String   @default("")
+  ipHash    String   @default("")
+  userAgent String   @default("")
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 model Project {

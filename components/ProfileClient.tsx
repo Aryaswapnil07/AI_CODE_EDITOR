@@ -93,7 +93,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
   const [profile, setProfile] = useState(initialData.user);
   const [stats, setStats] = useState(initialData.stats);
   const [recentProjects, setRecentProjects] = useState(
-    initialData.recentProjects
+    initialData.recentProjects,
   );
 
   // Auth state (when signed out as guest)
@@ -161,7 +161,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
       router.refresh();
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : "Authentication failed."
+        err instanceof Error ? err.message : "Authentication failed.",
       );
     } finally {
       setAuthLoading(false);
@@ -196,7 +196,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
       router.refresh();
     } catch (err) {
       setProfileErr(
-        err instanceof Error ? err.message : "Failed to update display name."
+        err instanceof Error ? err.message : "Failed to update display name.",
       );
     } finally {
       setSavingProfile(false);
@@ -234,7 +234,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
       setPasswordMsg("Password updated securely.");
     } catch (err) {
       setPasswordErr(
-        err instanceof Error ? err.message : "Password update failed."
+        err instanceof Error ? err.message : "Password update failed.",
       );
     } finally {
       setSavingPassword(false);
@@ -294,6 +294,23 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
 
           <div className="flex items-center gap-2">
             <ThemeToggle showLabel />
+            {profile ? (
+              <Link
+                href="/settings"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium hover:border-[var(--accent-orange)]/70"
+              >
+                <ShieldCheck className="size-3.5 text-[var(--accent-orange)]" />
+                Account Settings
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 text-xs font-medium hover:border-[var(--accent-orange)]/70"
+              >
+                <LogIn className="size-3.5 text-[var(--accent-orange)]" />
+                Full Auth / 2FA
+              </Link>
+            )}
             {latestProject && (
               <HintTooltip label={`Open ${latestProject.name} in IDE`}>
                 <Button
@@ -316,7 +333,10 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                   className="h-10 px-3.5 text-xs font-semibold"
                 >
                   {loggingOut ? (
-                    <Loader2 className="animate-spin" data-icon="inline-start" />
+                    <Loader2
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
                   ) : (
                     <LogOut data-icon="inline-start" />
                   )}
@@ -334,14 +354,14 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
           <CardContent className="flex flex-col justify-between gap-6 p-6 sm:flex-row sm:items-center">
             <div className="flex items-center gap-4 min-w-0">
               <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-[#FF6B00]/50 bg-[#FF6B00] font-mono text-lg font-bold text-[#050505] shadow-[0_0_24px_-6px_rgba(255,107,0,0.65)]">
-                {profile
-                  ? getInitials(profile.name, profile.email)
-                  : "GS"}
+                {profile ? getInitials(profile.name, profile.email) : "GS"}
               </div>
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="truncate text-xl font-semibold tracking-tight">
-                    {profile ? profile.name || profile.email : "Guest Workspace"}
+                    {profile
+                      ? profile.name || profile.email
+                      : "Guest Workspace"}
                   </h1>
                   <Badge
                     variant="outline"
@@ -354,7 +374,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                   {profile
                     ? `${profile.email} · Joined ${formatDistanceToNow(
                         new Date(profile.createdAt),
-                        { addSuffix: true }
+                        { addSuffix: true },
                       )}`
                     : "Sign in or create an account to keep private workspaces and personalized security settings."}
                 </p>
@@ -473,7 +493,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                     onClick={() => {
                       setAuthError(null);
                       setAuthMode((m) =>
-                        m === "login" ? "register" : "login"
+                        m === "login" ? "register" : "login",
                       );
                     }}
                   >
@@ -614,7 +634,8 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                   Password &amp; Security
                 </CardTitle>
                 <CardDescription>
-                  Passwords are hashed with per-user salted scrypt before storage.
+                  Passwords are hashed with per-user salted scrypt before
+                  storage.
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -839,7 +860,7 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                     onValueChange={(val) =>
                       updateSettings({
                         agentMaxIterations: Number(
-                          Array.isArray(val) ? val[0] : val
+                          Array.isArray(val) ? val[0] : val,
                         ),
                       })
                     }
@@ -1005,7 +1026,10 @@ function ProfileContent({ initialData }: { initialData: ProfileSummaryData }) {
                   className="h-10 px-5 text-xs font-semibold"
                 >
                   {loggingOut ? (
-                    <Loader2 className="animate-spin" data-icon="inline-start" />
+                    <Loader2
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
                   ) : (
                     <LogOut data-icon="inline-start" />
                   )}

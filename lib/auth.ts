@@ -1,13 +1,20 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
+import { db } from "./db";
+import { generateOpaqueToken, hashSecretToken } from "./cryptoSecrets";
+
 export const SESSION_COOKIE_NAME = "aethercode_session";
+export const REFRESH_COOKIE_NAME = "aethercode_refresh";
 export const GUEST_COOKIE_NAME = "aethercode_guest";
 
 export interface SessionUser {
   id: string;
   email: string;
   name: string | null;
+  username?: string | null;
+  sid?: string;
+  role?: string;
 }
 
 interface SessionPayload extends SessionUser {
@@ -58,10 +65,18 @@ function signSegment(dataB64: string): string {
   return createHmac("sha256", getSecret()).update(dataB64).digest("base64url");
 }
 
-export async function signSessionToken(user: SessionUser): Promise<string> {
+export async function signSessionToken(
+  user: SessionUser,
+  ttlMs = 1000 * 60 * 60 * 24 * 7
+): Promise<string> {
   const payload: SessionPayload = {
-    ...user,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    ...(user.username !== undefined ? { username: user.username } : {}),
+    ...(user.sid !== undefined ? { sid: user.sid } : {}),
+    ...(user.role !== undefined ? { role: user.role } : {}),
+    exp: Date.now() + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf-8").toString(
     "base64url"
@@ -104,10 +119,18 @@ export async function verifySessionToken(
       id: payload.id,
       email: payload.email,
       name: typeof payload.name === "string" ? payload.name : null,
+      ...(typeof payload.username === "string" ? { username: payload.username } : {}),
+      ...(typeof payload.sid === "string" ? { sid: payload.sid } : {}),
+      ...(typeof payload.role === "string" ? { role: payload.role } : {}),
     };
   } catch {
     return null;
   }
+}
+
+export function newRefreshTokenValue(): { plain: string; hash: string } {
+  const plain = generateOpaqueToken(36);
+  return { plain, hash: hashSecretToken(`refresh:${plain}`) };
 }
 
 export function isHttpsRequest(req: Request): boolean {
@@ -126,13 +149,16 @@ export function isHttpsRequest(req: Request): boolean {
   }
 }
 
-export async function buildSessionCookieOptions(req: Request) {
+export async function buildSessionCookieOptions(
+  req: Request,
+  maxAgeSeconds = 60 * 60 * 24 * 7
+) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
     secure: isHttpsRequest(req),
     path: "/",
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge: maxAgeSeconds,
   };
 }
 
@@ -141,7 +167,48 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     if (!token) return null;
-    return await verifySessionToken(token);
+    const verified = await verifySessionToken(token);
+    if (!verified) return null;
+
+    // Validate DB-backed session revocation / deletion if sid is present
+    if (verified.sid) {
+      const dbSession = await db.session.findUnique({
+        where: { id: verified.sid },
+        select: {
+          revokedAt: true,
+          expiresAt: true,
+          lastActiveAt: true,
+          user: {
+            select: {
+              deletedAt: true,
+              email: true,
+              name: true,
+              username: true,
+              role: true,
+            },
+          },
+        },
+      });
+      if (
+        !dbSession ||
+        dbSession.revokedAt ||
+        dbSession.expiresAt.getTime() < Date.now() ||
+        dbSession.user.deletedAt
+      ) {
+        return null;
+      }
+
+      return {
+        id: verified.id,
+        email: dbSession.user.email,
+        name: dbSession.user.name,
+        username: dbSession.user.username,
+        sid: verified.sid,
+        role: dbSession.user.role,
+      };
+    }
+
+    return verified;
   } catch {
     return null;
   }

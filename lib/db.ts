@@ -24,9 +24,242 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS "User" (
   "id" TEXT NOT NULL PRIMARY KEY,
   "email" TEXT NOT NULL,
+  "username" TEXT,
+  "previousUsername" TEXT,
   "name" TEXT,
   "passwordHash" TEXT,
-  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  "emailVerifiedAt" DATETIME,
+  "role" TEXT NOT NULL DEFAULT 'developer',
+  "passwordUpdatedAt" DATETIME,
+  "deletedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS "UserProfile" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL UNIQUE,
+  "displayName" TEXT,
+  "avatarUrl" TEXT,
+  "bio" TEXT NOT NULL DEFAULT '',
+  "location" TEXT NOT NULL DEFAULT '',
+  "websiteUrl" TEXT NOT NULL DEFAULT '',
+  "portfolioUrl" TEXT NOT NULL DEFAULT '',
+  "githubUrl" TEXT NOT NULL DEFAULT '',
+  "linkedinUrl" TEXT NOT NULL DEFAULT '',
+  "otherSocialUrl" TEXT NOT NULL DEFAULT '',
+  "developerRole" TEXT NOT NULL DEFAULT 'Full-stack developer',
+  "experienceLevel" TEXT NOT NULL DEFAULT 'Intermediate',
+  "languages" TEXT NOT NULL DEFAULT '[]',
+  "frameworks" TEXT NOT NULL DEFAULT '[]',
+  "technologies" TEXT NOT NULL DEFAULT '[]',
+  "skills" TEXT NOT NULL DEFAULT '[]',
+  "favouriteLanguage" TEXT NOT NULL DEFAULT 'TypeScript',
+  "preferredEnv" TEXT NOT NULL DEFAULT 'Browser WebContainer',
+  "intro" TEXT NOT NULL DEFAULT '',
+  "visibility" TEXT NOT NULL DEFAULT 'public',
+  "showEmail" INTEGER NOT NULL DEFAULT 0,
+  "showActivity" INTEGER NOT NULL DEFAULT 1,
+  "showProjects" INTEGER NOT NULL DEFAULT 1,
+  "onboardingCompleted" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "UserProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "UserPreferences" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL UNIQUE,
+  "theme" TEXT NOT NULL DEFAULT 'dark',
+  "fontFamily" TEXT NOT NULL DEFAULT 'Geist Mono',
+  "fontSize" INTEGER NOT NULL DEFAULT 14,
+  "fontWeight" TEXT NOT NULL DEFAULT '400',
+  "lineHeight" INTEGER NOT NULL DEFAULT 20,
+  "tabSize" INTEGER NOT NULL DEFAULT 2,
+  "wordWrap" INTEGER NOT NULL DEFAULT 1,
+  "minimap" INTEGER NOT NULL DEFAULT 0,
+  "lineNumbers" INTEGER NOT NULL DEFAULT 1,
+  "bracketPairColorization" INTEGER NOT NULL DEFAULT 1,
+  "autoSave" INTEGER NOT NULL DEFAULT 1,
+  "formatOnSave" INTEGER NOT NULL DEFAULT 0,
+  "autoClosingBrackets" INTEGER NOT NULL DEFAULT 1,
+  "autoClosingQuotes" INTEGER NOT NULL DEFAULT 1,
+  "intellisense" INTEGER NOT NULL DEFAULT 1,
+  "defaultWorkspace" TEXT NOT NULL DEFAULT 'Personal',
+  "defaultLanguage" TEXT NOT NULL DEFAULT 'typescript',
+  "defaultTemplate" TEXT NOT NULL DEFAULT 'react-vite',
+  "defaultShell" TEXT NOT NULL DEFAULT 'jsh',
+  "editorLayout" TEXT NOT NULL DEFAULT 'standard',
+  "sidebarPosition" TEXT NOT NULL DEFAULT 'left',
+  "panelPosition" TEXT NOT NULL DEFAULT 'bottom',
+  "terminalVisible" INTEGER NOT NULL DEFAULT 1,
+  "previewVisible" INTEGER NOT NULL DEFAULT 1,
+  "defaultAiProvider" TEXT NOT NULL DEFAULT 'ollama',
+  "defaultAiModel" TEXT NOT NULL DEFAULT 'qwen2.5-coder:3b',
+  "aiEnabled" INTEGER NOT NULL DEFAULT 1,
+  "aiResponseStyle" TEXT NOT NULL DEFAULT 'concise',
+  "codeExplanation" INTEGER NOT NULL DEFAULT 1,
+  "autoDebugging" INTEGER NOT NULL DEFAULT 1,
+  "codeCompletion" INTEGER NOT NULL DEFAULT 1,
+  "saveChatHistory" INTEGER NOT NULL DEFAULT 1,
+  "contextAware" INTEGER NOT NULL DEFAULT 1,
+  "notifySecurityAlerts" INTEGER NOT NULL DEFAULT 1,
+  "notifyLoginAlerts" INTEGER NOT NULL DEFAULT 1,
+  "notifyProductUpdates" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "UserPreferences_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "OAuthAccount" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "provider" TEXT NOT NULL,
+  "providerAccountId" TEXT NOT NULL,
+  "email" TEXT,
+  "displayName" TEXT,
+  "avatarUrl" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "OAuthAccount_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Session" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "tokenHash" TEXT NOT NULL UNIQUE,
+  "deviceLabel" TEXT NOT NULL DEFAULT 'Unknown device',
+  "browser" TEXT NOT NULL DEFAULT 'Browser',
+  "os" TEXT NOT NULL DEFAULT 'Unknown OS',
+  "ipHash" TEXT NOT NULL DEFAULT '',
+  "userAgent" TEXT NOT NULL DEFAULT '',
+  "trustedDevice" INTEGER NOT NULL DEFAULT 0,
+  "expiresAt" DATETIME NOT NULL,
+  "lastActiveAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "revokedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "RefreshToken" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "sessionId" TEXT NOT NULL,
+  "familyId" TEXT NOT NULL,
+  "tokenHash" TEXT NOT NULL UNIQUE,
+  "expiresAt" DATETIME NOT NULL,
+  "usedAt" DATETIME,
+  "revokedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "RefreshToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "RefreshToken_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "Session" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Passkey" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "credentialId" TEXT NOT NULL UNIQUE,
+  "publicKey" TEXT NOT NULL,
+  "algorithm" INTEGER NOT NULL DEFAULT -7,
+  "counter" INTEGER NOT NULL DEFAULT 0,
+  "transports" TEXT NOT NULL DEFAULT '[]',
+  "deviceName" TEXT NOT NULL DEFAULT 'Passkey',
+  "backedUp" INTEGER NOT NULL DEFAULT 0,
+  "lastUsedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "Passkey_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "TwoFactorSetting" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL UNIQUE,
+  "enabled" INTEGER NOT NULL DEFAULT 0,
+  "totpSecretEncrypted" TEXT,
+  "emailOtpEnabled" INTEGER NOT NULL DEFAULT 0,
+  "verifiedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "TwoFactorSetting_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "RecoveryCode" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "codeHash" TEXT NOT NULL,
+  "usedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "RecoveryCode_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "AuthToken" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT,
+  "email" TEXT NOT NULL,
+  "type" TEXT NOT NULL,
+  "tokenHash" TEXT NOT NULL UNIQUE,
+  "meta" TEXT NOT NULL DEFAULT '{}',
+  "expiresAt" DATETIME NOT NULL,
+  "usedAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "AuthToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "PasswordHistory" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "passwordHash" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "PasswordHistory_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "LoginHistory" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT,
+  "email" TEXT NOT NULL,
+  "method" TEXT NOT NULL DEFAULT 'password',
+  "success" INTEGER NOT NULL,
+  "reason" TEXT NOT NULL DEFAULT '',
+  "deviceLabel" TEXT NOT NULL DEFAULT 'Unknown device',
+  "browser" TEXT NOT NULL DEFAULT 'Browser',
+  "os" TEXT NOT NULL DEFAULT 'Unknown OS',
+  "ipHash" TEXT NOT NULL DEFAULT '',
+  "suspicious" INTEGER NOT NULL DEFAULT 0,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "LoginHistory_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Notification" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "type" TEXT NOT NULL DEFAULT 'security',
+  "title" TEXT NOT NULL,
+  "message" TEXT NOT NULL,
+  "readAt" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "Notification_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Subscription" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL UNIQUE,
+  "plan" TEXT NOT NULL DEFAULT 'free',
+  "status" TEXT NOT NULL DEFAULT 'active',
+  "billingInterval" TEXT NOT NULL DEFAULT 'monthly',
+  "currentPeriodEnd" DATETIME,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "Subscription_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "AuditLog" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "userId" TEXT NOT NULL,
+  "event" TEXT NOT NULL,
+  "detail" TEXT NOT NULL DEFAULT '',
+  "ipHash" TEXT NOT NULL DEFAULT '',
+  "userAgent" TEXT NOT NULL DEFAULT '',
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "AuditLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS "Project" (
@@ -68,12 +301,67 @@ CREATE TABLE IF NOT EXISTS "Message" (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
+CREATE UNIQUE INDEX IF NOT EXISTS "OAuthAccount_provider_providerAccountId_key" ON "OAuthAccount"("provider", "providerAccountId");
+CREATE INDEX IF NOT EXISTS "OAuthAccount_userId_idx" ON "OAuthAccount"("userId");
+CREATE INDEX IF NOT EXISTS "Session_userId_revokedAt_idx" ON "Session"("userId", "revokedAt");
+CREATE INDEX IF NOT EXISTS "RefreshToken_sessionId_idx" ON "RefreshToken"("sessionId");
+CREATE INDEX IF NOT EXISTS "RefreshToken_familyId_idx" ON "RefreshToken"("familyId");
+CREATE INDEX IF NOT EXISTS "Passkey_userId_idx" ON "Passkey"("userId");
+CREATE INDEX IF NOT EXISTS "RecoveryCode_userId_idx" ON "RecoveryCode"("userId");
+CREATE INDEX IF NOT EXISTS "AuthToken_email_type_idx" ON "AuthToken"("email", "type");
+CREATE INDEX IF NOT EXISTS "PasswordHistory_userId_createdAt_idx" ON "PasswordHistory"("userId", "createdAt");
+CREATE INDEX IF NOT EXISTS "LoginHistory_userId_createdAt_idx" ON "LoginHistory"("userId", "createdAt");
+CREATE INDEX IF NOT EXISTS "LoginHistory_email_createdAt_idx" ON "LoginHistory"("email", "createdAt");
+CREATE INDEX IF NOT EXISTS "Notification_userId_createdAt_idx" ON "Notification"("userId", "createdAt");
+CREATE INDEX IF NOT EXISTS "AuditLog_userId_createdAt_idx" ON "AuditLog"("userId", "createdAt");
 CREATE INDEX IF NOT EXISTS "Project_userId_idx" ON "Project"("userId");
 CREATE UNIQUE INDEX IF NOT EXISTS "File_projectId_path_key" ON "File"("projectId", "path");
 CREATE INDEX IF NOT EXISTS "Message_chatId_createdAt_idx" ON "Message"("chatId", "createdAt");
 `;
 
-const MODEL_DELEGATES = new Set(["user", "project", "file", "chat", "message"]);
+const USER_COLUMN_MIGRATIONS: Array<{ name: string; sql: string }> = [
+  { name: "username", sql: 'ALTER TABLE "User" ADD COLUMN "username" TEXT;' },
+  {
+    name: "previousUsername",
+    sql: 'ALTER TABLE "User" ADD COLUMN "previousUsername" TEXT;',
+  },
+  {
+    name: "emailVerifiedAt",
+    sql: 'ALTER TABLE "User" ADD COLUMN "emailVerifiedAt" DATETIME;',
+  },
+  {
+    name: "role",
+    sql: `ALTER TABLE "User" ADD COLUMN "role" TEXT NOT NULL DEFAULT 'developer';`,
+  },
+  {
+    name: "passwordUpdatedAt",
+    sql: 'ALTER TABLE "User" ADD COLUMN "passwordUpdatedAt" DATETIME;',
+  },
+  { name: "deletedAt", sql: 'ALTER TABLE "User" ADD COLUMN "deletedAt" DATETIME;' },
+  { name: "updatedAt", sql: 'ALTER TABLE "User" ADD COLUMN "updatedAt" DATETIME;' },
+];
+
+const MODEL_DELEGATES = new Set([
+  "user",
+  "userProfile",
+  "userPreferences",
+  "oAuthAccount",
+  "session",
+  "refreshToken",
+  "passkey",
+  "twoFactorSetting",
+  "recoveryCode",
+  "authToken",
+  "passwordHistory",
+  "loginHistory",
+  "notification",
+  "subscription",
+  "auditLog",
+  "project",
+  "file",
+  "chat",
+  "message",
+]);
 const MUTATION_METHODS = new Set([
   "create",
   "createMany",
@@ -186,6 +474,19 @@ async function applySqliteSchema(config: DatabaseConfig): Promise<void> {
   });
   try {
     await client.executeMultiple(SQLITE_BOOTSTRAP_DDL);
+    const colsRes = await client.execute('PRAGMA table_info("User");');
+    const existingCols = new Set(
+      colsRes.rows.map((r) => String(r.name ?? ""))
+    );
+    for (const col of USER_COLUMN_MIGRATIONS) {
+      if (!existingCols.has(col.name)) {
+        await client.execute(col.sql);
+      }
+    }
+    await client.executeMultiple(`
+      CREATE UNIQUE INDEX IF NOT EXISTS "User_username_key" ON "User"("username");
+      CREATE INDEX IF NOT EXISTS "User_previousUsername_idx" ON "User"("previousUsername");
+    `);
   } finally {
     client.close();
   }

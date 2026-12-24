@@ -418,6 +418,17 @@ export function DashboardClient({
                     </span>
                   </Link>
                 </HintTooltip>
+                <HintTooltip label="Account & Security Settings">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="hidden sm:inline-flex hover:border-[var(--accent-orange)]/70"
+                    render={<Link href="/settings" />}
+                    nativeButton={false}
+                  >
+                    Settings
+                  </Button>
+                </HintTooltip>
                 <HintTooltip label="Sign out">
                   <Button
                     type="button"
@@ -445,16 +456,21 @@ export function DashboardClient({
                   </Button>
                 </HintTooltip>
                 <Button
-                  type="button"
                   variant="outline"
                   className="h-10 px-3.5 text-xs hover:border-[var(--accent-orange)]/70"
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthOpen(true);
-                  }}
+                  render={<Link href="/login" />}
+                  nativeButton={false}
                 >
                   <LogIn data-icon="inline-start" />
                   Sign in
+                </Button>
+                <Button
+                  variant="outline"
+                  className="hidden h-10 px-3 text-xs sm:inline-flex hover:border-[var(--accent-orange)]/70"
+                  render={<Link href="/register" />}
+                  nativeButton={false}
+                >
+                  Register
                 </Button>
               </>
             )}

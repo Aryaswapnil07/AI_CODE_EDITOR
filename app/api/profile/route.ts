@@ -11,8 +11,10 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { evaluatePasswordStrength } from "@/lib/passwordStrength";
 import { loadProfileSummary } from "@/lib/profileData";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
+import { revokeOtherUserSessions, writeAuditLog } from "@/lib/sessionManager";
 
 const patchProfileSchema = z.discriminatedUnion("action", [
   z.object({
@@ -77,6 +79,7 @@ export async function PATCH(req: Request) {
         id: updated.id,
         email: updated.email,
         name: updated.name,
+        sid: sessionUser.sid,
       });
       const cookieStore = await cookies();
       cookieStore.set(
@@ -95,7 +98,7 @@ export async function PATCH(req: Request) {
 
     const dbUser = await db.user.findUnique({
       where: { id: sessionUser.id },
-      select: { id: true, passwordHash: true },
+      select: { id: true, email: true, passwordHash: true },
     });
     if (
       !dbUser ||
@@ -108,9 +111,55 @@ export async function PATCH(req: Request) {
       );
     }
 
-    await db.user.update({
-      where: { id: sessionUser.id },
-      data: { passwordHash: hashPassword(parsed.data.newPassword) },
+    const strength = evaluatePasswordStrength(
+      parsed.data.newPassword,
+      dbUser.email
+    );
+    if (!strength.valid) {
+      return Response.json(
+        {
+          error:
+            strength.feedback[0] ??
+            "Password must include uppercase, lowercase, and a number.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const nextPlainPassword = parsed.data.newPassword;
+    const recent = await db.passwordHistory.findMany({
+      where: { userId: sessionUser.id },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { passwordHash: true },
+    });
+    if (
+      verifyPassword(nextPlainPassword, dbUser.passwordHash) ||
+      recent.some((h) => verifyPassword(nextPlainPassword, h.passwordHash))
+    ) {
+      return Response.json(
+        { error: "You cannot reuse any of your last 5 passwords." },
+        { status: 400 }
+      );
+    }
+
+    const nextHash = hashPassword(nextPlainPassword);
+    await db.$transaction([
+      db.user.update({
+        where: { id: sessionUser.id },
+        data: { passwordHash: nextHash, passwordUpdatedAt: new Date() },
+      }),
+      db.passwordHistory.create({
+        data: { userId: sessionUser.id, passwordHash: nextHash },
+      }),
+    ]);
+
+    await revokeOtherUserSessions(sessionUser.id, sessionUser.sid);
+    await writeAuditLog({
+      userId: sessionUser.id,
+      event: "password_changed",
+      detail: "Changed account password and revoked other sessions",
+      req,
     });
 
     return Response.json({ updated: true });

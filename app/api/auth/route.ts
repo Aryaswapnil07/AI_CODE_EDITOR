@@ -1,17 +1,18 @@
 import { connection } from "next/server";
-import { cookies } from "next/headers";
 import { z } from "zod";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
 import {
-  buildSessionCookieOptions,
   getSessionUser,
   hashPassword,
-  SESSION_COOKIE_NAME,
-  signSessionToken,
   verifyPassword,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
+import {
+  ensureUserBootstrapRecords,
+  issueUserSession,
+  revokeCurrentSession,
+} from "@/lib/sessionManager";
 
 const authActionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -58,10 +59,8 @@ export async function POST(req: Request) {
       );
     }
 
-    const cookieStore = await cookies();
-
     if (parsed.data.action === "logout") {
-      cookieStore.delete(SESSION_COOKIE_NAME);
+      await revokeCurrentSession();
       return Response.json({ user: null });
     }
 
@@ -82,22 +81,26 @@ export async function POST(req: Request) {
           name: parsed.data.name?.trim() || email.split("@")[0],
           passwordHash: hashPassword(parsed.data.password),
         },
-        select: { id: true, email: true, name: true },
+        select: { id: true, email: true, name: true, username: true, role: true },
       });
 
-      const token = await signSessionToken(created);
-      cookieStore.set(
-        SESSION_COOKIE_NAME,
-        token,
-        await buildSessionCookieOptions(req)
-      );
+      await ensureUserBootstrapRecords(created.id, { displayName: created.name });
+      const { sessionUser } = await issueUserSession({
+        req,
+        user: created,
+        method: "password",
+      });
 
-      return Response.json({ user: created }, { status: 201 });
+      return Response.json({ user: sessionUser }, { status: 201 });
     }
 
-    const user = await db.user.findUnique({ where: { email } });
+    const user = await db.user.findUnique({
+      where: { email },
+      include: { twoFactor: true },
+    });
     if (
       !user ||
+      user.deletedAt ||
       !user.passwordHash ||
       !verifyPassword(parsed.data.password, user.passwordHash)
     ) {
@@ -107,13 +110,25 @@ export async function POST(req: Request) {
       );
     }
 
-    const sessionUser = { id: user.id, email: user.email, name: user.name };
-    const token = await signSessionToken(sessionUser);
-    cookieStore.set(
-      SESSION_COOKIE_NAME,
-      token,
-      await buildSessionCookieOptions(req)
-    );
+    if (user.twoFactor?.enabled) {
+      return Response.json(
+        { error: "Two-factor authentication is enabled. Sign in via /login." },
+        { status: 403 }
+      );
+    }
+
+    await ensureUserBootstrapRecords(user.id, { displayName: user.name });
+    const { sessionUser } = await issueUserSession({
+      req,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        username: user.username,
+        role: user.role,
+      },
+      method: "password",
+    });
 
     return Response.json({ user: sessionUser });
   } catch (err) {
