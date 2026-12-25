@@ -197,25 +197,6 @@ export async function PATCH(req: Request) {
 
     await ensureUserBootstrapRecords(dbUser.id, { displayName: dbUser.name });
 
-    if (Object.keys(userUpdates).length > 0) {
-      const updatedUser = await db.user.update({
-        where: { id: dbUser.id },
-        data: userUpdates,
-        select: { id: true, email: true, name: true, username: true, role: true },
-      });
-
-      const token = await signSessionToken({
-        ...updatedUser,
-        sid: user.sid,
-      });
-      const cookieStore = await cookies();
-      cookieStore.set(
-        SESSION_COOKIE_NAME,
-        token,
-        await buildSessionCookieOptions(req)
-      );
-    }
-
     const profileUpdates: Record<string, unknown> = {};
     if (d.displayName !== undefined) profileUpdates.displayName = d.displayName;
     if (d.avatarUrl !== undefined) profileUpdates.avatarUrl = d.avatarUrl || null;
@@ -243,19 +224,53 @@ export async function PATCH(req: Request) {
       profileUpdates.onboardingCompleted = d.onboardingCompleted;
     }
 
-    if (Object.keys(profileUpdates).length > 0) {
-      await db.userProfile.update({
-        where: { userId: dbUser.id },
-        data: profileUpdates,
-      });
-    }
+    const updatedSessionUser = await db.$transaction(async (tx) => {
+      let nextUser: {
+        id: string;
+        email: string;
+        name: string | null;
+        username: string | null;
+        role: string;
+      } | null = null;
 
-    await writeAuditLog({
-      userId: dbUser.id,
-      event: "profile_updated",
-      detail: "Updated developer profile settings",
-      req,
+      if (Object.keys(userUpdates).length > 0) {
+        nextUser = await tx.user.update({
+          where: { id: dbUser.id },
+          data: userUpdates,
+          select: { id: true, email: true, name: true, username: true, role: true },
+        });
+      }
+
+      if (Object.keys(profileUpdates).length > 0) {
+        await tx.userProfile.update({
+          where: { userId: dbUser.id },
+          data: profileUpdates,
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          userId: dbUser.id,
+          event: "profile_updated",
+          detail: "Updated developer profile settings",
+        },
+      });
+
+      return nextUser;
     });
+
+    if (updatedSessionUser) {
+      const token = await signSessionToken({
+        ...updatedSessionUser,
+        sid: user.sid,
+      });
+      const cookieStore = await cookies();
+      cookieStore.set(
+        SESSION_COOKIE_NAME,
+        token,
+        await buildSessionCookieOptions(req)
+      );
+    }
 
     const refreshed = await loadFullAccountData(dbUser.id);
     return Response.json(refreshed, { headers: { "Cache-Control": "no-store" } });

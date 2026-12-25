@@ -24,27 +24,38 @@ export async function ensureUserBootstrapRecords(
   userId: string,
   opts?: { displayName?: string | null; avatarUrl?: string | null }
 ): Promise<void> {
-  await Promise.all([
-    db.userProfile.upsert({
-      where: { userId },
-      update: {},
-      create: {
-        userId,
-        displayName: opts?.displayName ?? null,
-        avatarUrl: opts?.avatarUrl ?? null,
-      },
-    }),
-    db.userPreferences.upsert({
-      where: { userId },
-      update: {},
-      create: { userId },
-    }),
-    db.subscription.upsert({
-      where: { userId },
-      update: {},
-      create: { userId, plan: "free", status: "active" },
-    }),
-  ]);
+  const existing = await db.user.findUnique({
+    where: { id: userId },
+    select: {
+      profile: { select: { id: true } },
+      preferences: { select: { id: true } },
+      subscription: { select: { id: true } },
+    },
+  });
+  if (!existing) return;
+  if (existing.profile && existing.preferences && existing.subscription) {
+    return;
+  }
+
+  await db.$transaction(async (tx) => {
+    if (!existing.profile) {
+      await tx.userProfile.create({
+        data: {
+          userId,
+          displayName: opts?.displayName ?? null,
+          avatarUrl: opts?.avatarUrl ?? null,
+        },
+      });
+    }
+    if (!existing.preferences) {
+      await tx.userPreferences.create({ data: { userId } });
+    }
+    if (!existing.subscription) {
+      await tx.subscription.create({
+        data: { userId, plan: "free", status: "active" },
+      });
+    }
+  });
 }
 
 export async function writeAuditLog(params: {

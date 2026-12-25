@@ -15,6 +15,7 @@ interface DatabaseConfig {
 const SERVERLESS_DB_PATH = "/tmp/aethercode.db";
 const BLOB_STATE_KEY = "aethercode/state.db";
 const BLOB_FRESHNESS_WINDOW_MS = 1500;
+const BLOB_UPLOAD_SHIELD_MS = 3000;
 
 const SQLITE_BOOTSTRAP_DDL = `
 PRAGMA journal_mode = DELETE;
@@ -381,6 +382,7 @@ const globalForPrisma = globalThis as unknown as {
   dbReadyPromise?: Promise<void>;
   blobEtag?: string;
   lastBlobCheckAt?: number;
+  lastBlobUploadAt?: number;
   dbLockChain?: Promise<unknown>;
 };
 
@@ -517,6 +519,13 @@ async function syncDownFromBlob(config: DatabaseConfig): Promise<void> {
   if (!config.useBlobSync) return;
   const now = Date.now();
   if (
+    globalForPrisma.lastBlobUploadAt &&
+    now - globalForPrisma.lastBlobUploadAt < BLOB_UPLOAD_SHIELD_MS &&
+    globalForPrisma.dbReady
+  ) {
+    return;
+  }
+  if (
     globalForPrisma.lastBlobCheckAt &&
     now - globalForPrisma.lastBlobCheckAt < BLOB_FRESHNESS_WINDOW_MS &&
     globalForPrisma.dbReady
@@ -537,7 +546,7 @@ async function syncDownFromBlob(config: DatabaseConfig): Promise<void> {
       return;
     }
 
-    if (res.statusCode === 304) {
+    if (res.statusCode === 304 || res.blob.etag === globalForPrisma.blobEtag) {
       await ensureLocalSchema(config);
       return;
     }
@@ -584,7 +593,9 @@ async function syncUpToBlob(config: DatabaseConfig): Promise<void> {
       contentType: "application/x-sqlite3",
     });
     globalForPrisma.blobEtag = uploaded.etag;
-    globalForPrisma.lastBlobCheckAt = 0;
+    const now = Date.now();
+    globalForPrisma.lastBlobCheckAt = now;
+    globalForPrisma.lastBlobUploadAt = now;
   } catch (err) {
     console.warn("Vercel Blob sync-up warning:", err);
   }
