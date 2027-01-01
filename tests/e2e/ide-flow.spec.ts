@@ -13,14 +13,21 @@ test("create project, open IDE with isolation headers, create file and persist",
   await page.getByRole("button", { name: /Launch new workspace/i }).click();
   await page.getByPlaceholder("e.g. habit-tracker-app").fill("e2e-sandbox");
 
-  const [ideNav] = await Promise.all([
-    page.waitForURL(/\/ide\/.+/, {
-      timeout: 25_000,
-      waitUntil: "domcontentloaded",
-    }),
+  const [createRes] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/projects") &&
+        res.request().method() === "POST",
+      { timeout: 15_000 }
+    ),
     page.getByRole("button", { name: /Create & Open IDE/i }).click(),
   ]);
-  void ideNav;
+  expect(createRes.status(), await createRes.text()).toBe(201);
+
+  await page.waitForURL(/\/ide\/.+/, {
+    timeout: 25_000,
+    waitUntil: "domcontentloaded",
+  });
 
   // Verify IDE workspace renders Explorer, Editor tab, and Chat panel
   await expect(page.getByText("Explorer").first()).toBeVisible({ timeout: 20_000 });
