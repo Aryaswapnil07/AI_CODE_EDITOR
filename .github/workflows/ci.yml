@@ -38,7 +38,7 @@ jobs:
         run: npm test
 
       - name: Production build
-        run: npx next build --webpack
+        run: npx next build
 
       - name: Dependency audit (high/critical)
         run: npm audit --audit-level=high
