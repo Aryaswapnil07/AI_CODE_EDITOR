@@ -886,6 +886,29 @@ export function DashboardClient({
             </div>
           )}
         </section>
+
+        <footer className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-border pt-6 text-xs text-muted-foreground sm:flex-row">
+          <p className="font-mono">
+            AetherCode Browser IDE · Local &amp; Cloud Developer Platform
+          </p>
+          <nav
+            aria-label="Legal and support"
+            className="flex flex-wrap items-center gap-4"
+          >
+            <Link href="/privacy" className="hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-foreground hover:underline">
+              Terms of Service
+            </Link>
+            <Link href="/support" className="hover:text-foreground hover:underline">
+              Support
+            </Link>
+            <Link href="/settings" className="hover:text-foreground hover:underline">
+              Account &amp; Deletion
+            </Link>
+          </nav>
+        </footer>
       </main>
 
       {/* Accessible shadcn/ui Create Workspace Dialog */}

@@ -338,3 +338,14 @@ model Message {
 
   @@index([chatId, createdAt])
 }
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  event     String
+  meta      String   @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([event, createdAt])
+  @@index([userId, createdAt])
+}

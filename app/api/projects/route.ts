@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { z } from "zod";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
 import {
   buildGuestCookieOptions,
@@ -172,6 +173,12 @@ export async function POST(req: Request) {
         buildGuestCookieOptions(req)
       );
     }
+
+    await recordAnalyticsEvent({
+      userId: user?.id ?? null,
+      event: "workspace_created",
+      meta: { template: template.id, guest: !user },
+    });
 
     return Response.json(
       { project },
