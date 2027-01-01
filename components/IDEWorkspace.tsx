@@ -930,6 +930,57 @@ function IDEWorkspaceInner({ project }: { project: InitialProjectData }) {
         </div>
       )}
 
+      {/* Mobile-only pane switcher for small screens */}
+      <nav
+        aria-label="Mobile workspace panes"
+        className="flex items-center gap-1 border-b border-border bg-card px-2 py-1 md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => editorDispatch({ type: "togglePanel", panel: "explorer" })}
+          className={`min-h-9 flex-1 rounded px-2 text-xs font-medium transition-colors ${
+            panels.explorer
+              ? "bg-[var(--accent-orange-soft)] text-[var(--accent-orange-ink)]"
+              : "text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          Files
+        </button>
+        <button
+          type="button"
+          onClick={() => editorDispatch({ type: "togglePanel", panel: "terminal" })}
+          className={`min-h-9 flex-1 rounded px-2 text-xs font-medium transition-colors ${
+            panels.terminal
+              ? "bg-[var(--accent-orange-soft)] text-[var(--accent-orange-ink)]"
+              : "text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          Terminal
+        </button>
+        <button
+          type="button"
+          onClick={() => editorDispatch({ type: "togglePanel", panel: "preview" })}
+          className={`min-h-9 flex-1 rounded px-2 text-xs font-medium transition-colors ${
+            panels.preview
+              ? "bg-[var(--accent-orange-soft)] text-[var(--accent-orange-ink)]"
+              : "text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          Preview
+        </button>
+        <button
+          type="button"
+          onClick={() => editorDispatch({ type: "togglePanel", panel: "chat" })}
+          className={`min-h-9 flex-1 rounded px-2 text-xs font-medium transition-colors ${
+            panels.chat
+              ? "bg-[var(--accent-orange-soft)] text-[var(--accent-orange-ink)]"
+              : "text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          AI Chat
+        </button>
+      </nav>
+
       {/* Main Resizable IDE Panes */}
       <main className="flex-1 min-h-0">
         <ResizablePanelGroup

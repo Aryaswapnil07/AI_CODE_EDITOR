@@ -81,6 +81,7 @@ export interface DashboardProjectItem {
 interface DashboardClientProps {
   initialProjects: DashboardProjectItem[];
   initialUser: SessionUser | null;
+  initialNextCursor?: string | null;
 }
 
 const CAPABILITIES = [
@@ -117,12 +118,15 @@ const CAPABILITIES = [
 export function DashboardClient({
   initialProjects,
   initialUser,
+  initialNextCursor = null,
 }: DashboardClientProps) {
   const router = useRouter();
   const pageRef = useRef<HTMLDivElement | null>(null);
 
   const [projects, setProjects] =
     useState<DashboardProjectItem[]>(initialProjects);
+  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(initialUser);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -253,10 +257,37 @@ export function DashboardClient({
   }, []);
 
   const refreshProjects = async () => {
-    const res = await fetch("/api/projects");
+    const res = await fetch("/api/projects?limit=24");
     if (res.ok) {
-      const data = (await res.json()) as { projects: DashboardProjectItem[] };
+      const data = (await res.json()) as {
+        projects: DashboardProjectItem[];
+        nextCursor?: string | null;
+      };
       setProjects(data.projects ?? []);
+      setNextCursor(data.nextCursor ?? null);
+    }
+  };
+
+  const handleLoadMoreProjects = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(
+        `/api/projects?limit=24&cursor=${encodeURIComponent(nextCursor)}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          projects: DashboardProjectItem[];
+          nextCursor?: string | null;
+        };
+        setProjects((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...(data.projects ?? []).filter((p) => !seen.has(p.id))];
+        });
+        setNextCursor(data.nextCursor ?? null);
+      }
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -836,6 +867,22 @@ export function DashboardClient({
                   </div>
                 ))}
               </div>
+              {nextCursor && (
+                <div className="border-t border-border p-3 text-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loadingMore}
+                    onClick={handleLoadMoreProjects}
+                  >
+                    {loadingMore && (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    )}
+                    Load more workspaces
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </section>

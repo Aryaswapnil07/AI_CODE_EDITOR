@@ -388,12 +388,16 @@ export function LoginClient() {
                     </Field>
                   </FieldGroup>
 
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <label
+                    htmlFor="remember-device"
+                    className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+                  >
                     <input
+                      id="remember-device"
                       type="checkbox"
                       checked={rememberDevice}
                       onChange={(e) => setRememberDevice(e.target.checked)}
-                      className="accent-[var(--accent-orange)]"
+                      className="size-4 accent-[var(--accent-orange)]"
                     />
                     Remember this device for 30 days
                   </label>
@@ -446,7 +450,11 @@ export function LoginClient() {
                       </Badge>
                     )}
                   </div>
+                  <label htmlFor="pwless-email" className="sr-only">
+                    Email address for magic link or OTP
+                  </label>
                   <Input
+                    id="pwless-email"
                     type="email"
                     value={pwlessEmail}
                     onChange={(e) => setPwlessEmail(e.target.value)}

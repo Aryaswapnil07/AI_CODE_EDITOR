@@ -8,20 +8,29 @@ import {
   writeAuditLog,
 } from "@/lib/sessionManager";
 
-export async function GET() {
+export async function GET(req: Request) {
   await connection();
   const user = await getSessionUser();
   if (!user) {
     return Response.json({ error: "Authentication required." }, { status: 401 });
   }
 
-  const sessions = await db.session.findMany({
+  const url = new URL(req.url);
+  const rawLimit = Number(url.searchParams.get("limit") ?? "20");
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(50, Math.trunc(rawLimit)))
+    : 20;
+  const cursor = url.searchParams.get("cursor")?.trim() || undefined;
+
+  const rows = await db.session.findMany({
     where: {
       userId: user.id,
       revokedAt: null,
       expiresAt: { gt: new Date() },
     },
-    orderBy: { lastActiveAt: "desc" },
+    orderBy: [{ lastActiveAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     select: {
       id: true,
       deviceLabel: true,
@@ -34,6 +43,10 @@ export async function GET() {
     },
   });
 
+  const hasMore = rows.length > limit;
+  const sessions = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? sessions[sessions.length - 1]?.id ?? null : null;
+
   return Response.json(
     {
       sessions: sessions.map((s) => ({
@@ -43,6 +56,8 @@ export async function GET() {
         createdAt: s.createdAt.toISOString(),
         expiresAt: s.expiresAt.toISOString(),
       })),
+      nextCursor,
+      hasMore,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
