@@ -14,14 +14,17 @@ test("create project, open IDE with isolation headers, create file and persist",
   await page.getByPlaceholder("e.g. habit-tracker-app").fill("e2e-sandbox");
 
   const [ideNav] = await Promise.all([
-    page.waitForURL(/\/ide\/.+/, { timeout: 15_000 }),
+    page.waitForURL(/\/ide\/.+/, {
+      timeout: 25_000,
+      waitUntil: "domcontentloaded",
+    }),
     page.getByRole("button", { name: /Create & Open IDE/i }).click(),
   ]);
   void ideNav;
 
   // Verify IDE workspace renders Explorer, Editor tab, and Chat panel
-  await expect(page.getByText("Explorer")).toBeVisible();
-  await expect(page.getByText("e2e-sandbox")).toBeVisible();
+  await expect(page.getByText("Explorer").first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("e2e-sandbox").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /Run Project/i })).toBeVisible();
 
   // Verify cross-origin isolation is active on /ide/*

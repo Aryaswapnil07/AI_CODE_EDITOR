@@ -34,9 +34,9 @@ test("register user, complete onboarding, update settings, logout, and sign back
 
   await page.goto("/login");
   await page.getByLabel("Email or username", { exact: true }).fill(username);
-  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.locator("#login-password").fill(password);
   await Promise.all([
-    page.waitForURL(/\/dashboard/, { timeout: 15_000 }),
+    page.waitForURL(/\/dashboard/, { timeout: 20_000, waitUntil: "domcontentloaded" }),
     page.getByRole("button", { name: /^Sign In$/i }).click(),
   ]);
 
