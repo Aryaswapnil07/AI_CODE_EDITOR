@@ -6,11 +6,11 @@ test("create project, open IDE with isolation headers, create file and persist",
   await page.goto("/");
   await expect(
     page.getByRole("heading", {
-      name: /Full-stack browser sandboxes/i,
+      name: /Code, run, and ship inside your browser/i,
     })
   ).toBeVisible();
 
-  await page.getByRole("button", { name: /New Project/i }).click();
+  await page.getByRole("button", { name: /Launch new workspace/i }).click();
   await page.getByPlaceholder("e.g. habit-tracker-app").fill("e2e-sandbox");
 
   const [ideNav] = await Promise.all([
