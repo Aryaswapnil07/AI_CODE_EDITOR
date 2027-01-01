@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { z } from "zod";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
 import {
   buildGuestCookieOptions,
@@ -10,6 +11,7 @@ import {
   scopedProjectListWhere,
   signGuestProjectIds,
 } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/cryptoSecrets";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { getTemplateById, isSupportedTemplateId } from "@/lib/templates";
@@ -26,16 +28,25 @@ const createProjectSchema = z.object({
     .default("react-vite"),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   await connection();
   const [user, guestIds] = await Promise.all([
     getSessionUser(),
     getGuestProjectIds(),
   ]);
 
-  const projects = await db.project.findMany({
+  const url = new URL(req.url);
+  const rawLimit = Number(url.searchParams.get("limit") ?? "24");
+  const limit = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(50, Math.trunc(rawLimit)))
+    : 24;
+  const cursor = url.searchParams.get("cursor")?.trim() || undefined;
+
+  const rows = await db.project.findMany({
     where: scopedProjectListWhere(user, guestIds),
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     include: {
       _count: {
         select: { files: true, chats: true },
@@ -43,13 +54,20 @@ export async function GET() {
     },
   });
 
+  const hasMore = rows.length > limit;
+  const projects = hasMore ? rows.slice(0, limit) : rows;
+  const nextCursor = hasMore ? projects[projects.length - 1]?.id ?? null : null;
+
   return Response.json(
-    { projects },
+    { projects, nextCursor, hasMore },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const [user, guestIds] = await Promise.all([
     getSessionUser(),
     getGuestProjectIds(),
@@ -155,6 +173,12 @@ export async function POST(req: Request) {
         buildGuestCookieOptions(req)
       );
     }
+
+    await recordAnalyticsEvent({
+      userId: user?.id ?? null,
+      event: "workspace_created",
+      meta: { template: template.id, guest: !user },
+    });
 
     return Response.json(
       { project },

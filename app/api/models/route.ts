@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { SsrfGuardError } from "@/lib/ssrfGuard";
 import {
@@ -7,6 +8,11 @@ import {
   ollamaProvider,
   type ModelInfo,
 } from "@/providers";
+
+const modelsQuerySchema = z.object({
+  ollamaUrl: z.string().trim().max(256).optional(),
+  geminiApiKey: z.string().trim().min(10).max(256).optional(),
+});
 
 export async function GET(req: NextRequest) {
   const rl = checkRateLimit(req, {
@@ -18,8 +24,19 @@ export async function GET(req: NextRequest) {
     return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
-  const ollamaUrl = req.nextUrl.searchParams.get("ollamaUrl") ?? undefined;
-  const headerGeminiKey = req.headers.get("x-gemini-api-key") ?? undefined;
+  const rawOllamaUrl = req.nextUrl.searchParams.get("ollamaUrl")?.trim() || undefined;
+  const rawGeminiKey = req.headers.get("x-gemini-api-key")?.trim() || undefined;
+  const parsedParams = modelsQuerySchema.safeParse({
+    ollamaUrl: rawOllamaUrl,
+    geminiApiKey: rawGeminiKey,
+  });
+  if (!parsedParams.success) {
+    return Response.json(
+      { error: "Invalid model discovery parameters." },
+      { status: 400 }
+    );
+  }
+  const { ollamaUrl, geminiApiKey: headerGeminiKey } = parsedParams.data;
 
   let ollamaModels: ModelInfo[] = [];
   let ollamaConnected = false;

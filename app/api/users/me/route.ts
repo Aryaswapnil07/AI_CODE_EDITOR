@@ -21,6 +21,9 @@ import {
 import { loadFullAccountData } from "@/lib/userService";
 import { cookies } from "next/headers";
 
+const SAFE_RASTER_DATA_IMAGE =
+  /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+
 const optionalUrl = z
   .string()
   .trim()
@@ -30,8 +33,8 @@ const optionalUrl = z
       v === "" ||
       v.startsWith("https://") ||
       v.startsWith("http://") ||
-      v.startsWith("data:image/"),
-    "Must be a valid http(s) URL"
+      SAFE_RASTER_DATA_IMAGE.test(v),
+    "Must be a valid http(s) URL or raster PNG/JPEG/WebP data image"
   );
 
 const patchUserSchema = z.object({
@@ -260,15 +263,18 @@ export async function PATCH(req: Request) {
     });
 
     if (updatedSessionUser) {
-      const token = await signSessionToken({
-        ...updatedSessionUser,
-        sid: user.sid,
-      });
+      const token = await signSessionToken(
+        {
+          ...updatedSessionUser,
+          sid: user.sid,
+        },
+        1000 * 60 * 60 * 24
+      );
       const cookieStore = await cookies();
       cookieStore.set(
         SESSION_COOKIE_NAME,
         token,
-        await buildSessionCookieOptions(req)
+        await buildSessionCookieOptions(req, 60 * 60 * 24)
       );
     }
 

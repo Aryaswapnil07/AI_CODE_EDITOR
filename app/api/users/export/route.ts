@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { writeAuditLog } from "@/lib/sessionManager";
 import { loadFullAccountData } from "@/lib/userService";
 
@@ -9,6 +10,15 @@ export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) {
     return Response.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(
+    req,
+    { bucket: "user-export", limit: 5, windowMs: 60_000 },
+    user.id
+  );
+  if (!rl.allowed) {
+    return rateLimitExceededResponse(rl.retryAfterSeconds);
   }
 
   const [account, projects, loginHistory] = await Promise.all([

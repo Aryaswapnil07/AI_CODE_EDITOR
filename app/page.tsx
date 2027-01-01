@@ -16,15 +16,21 @@ async function DashboardDataLoader() {
     getGuestProjectIds(),
   ]);
 
-  const projects = await db.project.findMany({
+  const PAGE_SIZE = 24;
+  const rows = await db.project.findMany({
     where: scopedProjectListWhere(user, guestIds),
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: PAGE_SIZE + 1,
     include: {
       _count: {
         select: { files: true, chats: true },
       },
     },
   });
+
+  const hasMore = rows.length > PAGE_SIZE;
+  const projects = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
+  const nextCursor = hasMore ? projects[projects.length - 1]?.id ?? null : null;
 
   const serialized = projects.map((p) => ({
     id: p.id,
@@ -37,7 +43,13 @@ async function DashboardDataLoader() {
     _count: p._count,
   }));
 
-  return <DashboardClient initialProjects={serialized} initialUser={user} />;
+  return (
+    <DashboardClient
+      initialProjects={serialized}
+      initialUser={user}
+      initialNextCursor={nextCursor}
+    />
+  );
 }
 
 export default function HomePage() {

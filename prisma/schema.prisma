@@ -148,6 +148,7 @@ model Session {
   refreshTokens RefreshToken[]
 
   @@index([userId, revokedAt])
+  @@index([expiresAt])
 }
 
 model RefreshToken {
@@ -220,6 +221,7 @@ model AuthToken {
   user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([email, type])
+  @@index([expiresAt])
 }
 
 model PasswordHistory {
@@ -302,6 +304,7 @@ model Project {
   chats       Chat[]
 
   @@index([userId])
+  @@index([userId, updatedAt])
 }
 
 model File {
@@ -334,4 +337,15 @@ model Message {
   chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
   @@index([chatId, createdAt])
+}
+
+model AnalyticsEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  event     String
+  meta      String   @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([event, createdAt])
+  @@index([userId, createdAt])
 }

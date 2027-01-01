@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordAnalyticsEvent } from "@/lib/analytics";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
 import { hashPassword } from "@/lib/auth";
 import {
@@ -165,6 +166,12 @@ export async function POST(req: Request) {
       event: "account_registered",
       detail: `Registered username @${created.username}`,
       req,
+    });
+
+    await recordAnalyticsEvent({
+      userId: created.id,
+      event: "signup_completed",
+      meta: { method: "password" },
     });
 
     return Response.json(

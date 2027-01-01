@@ -225,15 +225,16 @@ export function SettingsPreferencesSection({
             <CardContent className="space-y-4 text-xs">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <Field>
-                  <FieldLabel>Theme</FieldLabel>
+                  <FieldLabel htmlFor="pref-theme">Theme</FieldLabel>
                   <select
+                    id="pref-theme"
                     value={editorTheme}
                     onChange={(e) =>
                       setEditorTheme(
                         e.target.value as "light" | "dark" | "system" | "high-contrast"
                       )
                     }
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-orange)]"
                   >
                     <option value="dark">Dark (Black / Orange)</option>
                     <option value="light">Light (White / Orange)</option>
@@ -242,22 +243,24 @@ export function SettingsPreferencesSection({
                   </select>
                 </Field>
                 <Field>
-                  <FieldLabel>Default Language</FieldLabel>
+                  <FieldLabel htmlFor="pref-lang">Default Language</FieldLabel>
                   <Input
+                    id="pref-lang"
                     value={defaultLanguage}
                     onChange={(e) => setDefaultLanguage(e.target.value)}
                   />
                 </Field>
                 <Field>
-                  <FieldLabel>Editor Layout</FieldLabel>
+                  <FieldLabel htmlFor="pref-layout">Editor Layout</FieldLabel>
                   <select
+                    id="pref-layout"
                     value={editorLayout}
                     onChange={(e) =>
                       setEditorLayout(
                         e.target.value as "standard" | "zen" | "compact"
                       )
                     }
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-orange)]"
                   >
                     <option value="standard">Standard</option>
                     <option value="zen">Zen Mode</option>

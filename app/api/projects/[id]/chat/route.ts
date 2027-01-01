@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { readBoundedJson, safeApiError } from "@/lib/apiErrors";
 import { getGuestProjectIds, getSessionUser, scopedProjectListWhere } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/cryptoSecrets";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 
@@ -61,13 +62,19 @@ export async function GET(
     });
   }
 
-  return Response.json({ chat });
+  return Response.json(
+    { chat },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   try {
     const { id } = await params;
     const auth = await loadAuthorizedProject(id);
@@ -140,6 +147,9 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   try {
     const { id } = await params;
     const auth = await loadAuthorizedProject(id);
