@@ -10,6 +10,7 @@ import {
   scopedProjectListWhere,
   signGuestProjectIds,
 } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/cryptoSecrets";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 
@@ -50,6 +51,9 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const user = await getSessionUser();
   const rl = checkRateLimit(
     req,
@@ -97,6 +101,9 @@ export async function DELETE(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const user = await getSessionUser();
   const rl = checkRateLimit(
     req,

@@ -10,6 +10,7 @@ import {
   scopedProjectListWhere,
   signGuestProjectIds,
 } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/cryptoSecrets";
 import { db } from "@/lib/db";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { getTemplateById, isSupportedTemplateId } from "@/lib/templates";
@@ -50,6 +51,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const [user, guestIds] = await Promise.all([
     getSessionUser(),
     getGuestProjectIds(),

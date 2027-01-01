@@ -10,6 +10,7 @@ import {
   signSessionToken,
   verifyPassword,
 } from "@/lib/auth";
+import { verifySameOrigin } from "@/lib/cryptoSecrets";
 import { db } from "@/lib/db";
 import { evaluatePasswordStrength } from "@/lib/passwordStrength";
 import { loadProfileSummary } from "@/lib/profileData";
@@ -38,10 +39,13 @@ export async function GET() {
     return Response.json({ error: "Authentication required." }, { status: 401 });
   }
   const summary = await loadProfileSummary(sessionUser);
-  return Response.json(summary);
+  return Response.json(summary, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return Response.json({ error: "Invalid request origin." }, { status: 403 });
+  }
   const sessionUser = await getSessionUser();
   if (!sessionUser) {
     return Response.json({ error: "Authentication required." }, { status: 401 });
@@ -75,17 +79,20 @@ export async function PATCH(req: Request) {
         select: { id: true, email: true, name: true, createdAt: true },
       });
 
-      const token = await signSessionToken({
-        id: updated.id,
-        email: updated.email,
-        name: updated.name,
-        sid: sessionUser.sid,
-      });
+      const token = await signSessionToken(
+        {
+          id: updated.id,
+          email: updated.email,
+          name: updated.name,
+          sid: sessionUser.sid,
+        },
+        1000 * 60 * 60 * 24
+      );
       const cookieStore = await cookies();
       cookieStore.set(
         SESSION_COOKIE_NAME,
         token,
-        await buildSessionCookieOptions(req)
+        await buildSessionCookieOptions(req, 60 * 60 * 24)
       );
 
       return Response.json({
