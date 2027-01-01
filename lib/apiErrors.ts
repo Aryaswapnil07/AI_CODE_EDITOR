@@ -1,3 +1,5 @@
+import { logError } from "./logger";
+
 /**
  * Returns a safe public error response without leaking database internals,
  * file paths, or stack traces in production.
@@ -7,6 +9,7 @@ export function safeApiError(
   fallbackMessage: string,
   status = 500
 ): Response {
+  logError("api_error", err, { status, fallbackMessage });
   const isProd = process.env.NODE_ENV === "production";
   const detail =
     err instanceof Error ? err.message : typeof err === "string" ? err : "";

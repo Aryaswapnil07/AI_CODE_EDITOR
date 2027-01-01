@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "backup:db": "node scripts/backup-db.mjs",
     "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {
