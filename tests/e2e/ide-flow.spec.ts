@@ -22,7 +22,7 @@ test("create project, open IDE with isolation headers, create file and persist",
     ),
     page.getByRole("button", { name: /Create & Open IDE/i }).click(),
   ]);
-  expect(createRes.status(), await createRes.text()).toBe(201);
+  expect(createRes.status()).toBe(201);
 
   await page.waitForURL(/\/ide\/.+/, {
     timeout: 25_000,
